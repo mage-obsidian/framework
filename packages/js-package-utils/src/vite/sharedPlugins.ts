@@ -23,7 +23,7 @@ import path from "node:path";
  * playground all resolve imports through the exact same chain instead of each
  * reimplementing it and drifting.
  */
-export function getResolverPlugins(options = {}) {
+export function getResolverPlugins(options: { themeName?: string } = {}) {
     return [
         inheritModuleResolver(),
         inheritAssetsModuleResolver(),
@@ -39,7 +39,7 @@ export function getResolverPlugins(options = {}) {
  * `Vendor_Module::` imports MUST call this first: without it the resolver map
  * is empty and those imports resolve to undefined with no error.
  */
-export function ensurePrecompiled(themeName) {
+export function ensurePrecompiled(themeName: string): Promise<void> {
     return preCompileMagentoFiles(themeName);
 }
 
@@ -52,7 +52,7 @@ export function ensurePrecompiled(themeName) {
  * unstyled with no components. Deriving the list from each module/theme `src`
  * makes the dev server serve sources wherever they physically live.
  */
-export function getFsAllowList(harnessDir, magentoRoot = MAGENTO_ROOT) {
+export function getFsAllowList(harnessDir: string, magentoRoot: string = MAGENTO_ROOT): string[] {
     const themes = configResolver.getThemesConfigArray();
     const srcRoots = [...configResolver.getModulesConfigArray(), ...themes]
         .map(([, definition]) => definition?.src)
@@ -68,7 +68,7 @@ export function getFsAllowList(harnessDir, magentoRoot = MAGENTO_ROOT) {
     const nodeModulesDirs = fs.existsSync(nodeModules)
         ? [nodeModules, fs.realpathSync(nodeModules)]
         : [nodeModules];
-    const exposesMagentoRoot = (dir) => {
+    const exposesMagentoRoot = (dir: string): boolean => {
         const relative = path.relative(dir, magentoRoot);
         return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
     };
@@ -77,9 +77,9 @@ export function getFsAllowList(harnessDir, magentoRoot = MAGENTO_ROOT) {
     );
 }
 
-const escapeGlob = (value) => value.replace(/[\\*?[\]{}()!+@|]/g, "\\$&");
+const escapeGlob = (value: string): string => value.replace(/[\\*?[\]{}()!+@|]/g, "\\$&");
 
-export function getFsDenyList(magentoRoot = MAGENTO_ROOT) {
+export function getFsDenyList(magentoRoot: string = MAGENTO_ROOT): string[] {
     const root = escapeGlob(magentoRoot.split(path.sep).join("/"));
     return [
         `${root}/app/etc/**`,

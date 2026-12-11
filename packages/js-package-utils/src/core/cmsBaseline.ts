@@ -27,7 +27,7 @@ const { getThemeDefinition } = configResolver;
  * A missing export means the build scanned no CMS content at all, which is an
  * empty baseline — not an error.
  */
-export async function writeCmsBaseline(themeName) {
+export async function writeCmsBaseline(themeName: string): Promise<string | null> {
     const theme = getThemeDefinition(themeName);
     if (!theme?.src) return null;
 

@@ -6,7 +6,7 @@ export type InterceptorType = "before" | "around" | "after";
 
 // Handlers receive the intercepted subject first (Magento plugin parity); the
 // remaining shape varies per type, so the tail stays `any[]`.
-export type InterceptorHandler = (subject: any, ...rest: any[]) => any;
+export type InterceptorHandler = (subject: unknown, ...rest: unknown[]) => unknown;
 
 export interface InterceptorEntry {
     name: string;
@@ -64,13 +64,12 @@ class InterceptorManager {
      */
     executeSync(
         target: string,
-        originalMethod: (...args: any[]) => any,
-        context: any,
-        ...args: any[]
-    ): any {
+        originalMethod: (...args: unknown[]) => unknown,
+        context: unknown,
+        ...args: unknown[]
+    ): unknown {
         const interceptors = this.interceptors[target] || emptyBuckets();
 
-        // Execute 'before' interceptors
         for (const interceptor of interceptors.before) {
             const result = interceptor.handler.apply(context, [context, ...args]);
             if (Array.isArray(result)) {
@@ -78,8 +77,7 @@ class InterceptorManager {
             }
         }
 
-        // Execute 'around' interceptors
-        let methodToExecute = (...currentArgs: any[]) => {
+        let methodToExecute = (...currentArgs: unknown[]): unknown => {
             return originalMethod.apply(context, currentArgs);
         };
 
@@ -87,7 +85,7 @@ class InterceptorManager {
             const aroundInterceptors = [...interceptors.around].reverse();
             for (const interceptor of aroundInterceptors) {
                 const next = methodToExecute;
-                methodToExecute = (...currentArgs: any[]) => {
+                methodToExecute = (...currentArgs: unknown[]): unknown => {
                     return interceptor.handler.apply(context, [context, next, ...currentArgs]);
                 };
             }
@@ -95,7 +93,6 @@ class InterceptorManager {
 
         let result = methodToExecute(...args);
 
-        // Execute 'after' interceptors
         for (const interceptor of interceptors.after) {
             result = interceptor.handler.apply(context, [context, result, ...args]);
         }
@@ -112,15 +109,12 @@ class InterceptorManager {
      */
     async execute(
         target: string,
-        originalMethod: (...args: any[]) => any,
-        context: any,
-        ...args: any[]
-    ): Promise<any> {
+        originalMethod: (...args: unknown[]) => unknown,
+        context: unknown,
+        ...args: unknown[]
+    ): Promise<unknown> {
         const interceptors = this.interceptors[target] || emptyBuckets();
 
-        // Execute 'before' interceptors
-        // Before interceptors receive (subject, ...args) and can modify args by
-        // returning an array of the (subject-less) args.
         for (const interceptor of interceptors.before) {
             const result = await interceptor.handler.apply(context, [context, ...args]);
             if (Array.isArray(result)) {
@@ -128,18 +122,15 @@ class InterceptorManager {
             }
         }
 
-        // Execute 'around' interceptors
-        // Around interceptors receive (subject, proceed, ...args)
-        let methodToExecute = async (...currentArgs: any[]) => {
+        let methodToExecute = async (...currentArgs: unknown[]): Promise<unknown> => {
             return await originalMethod.apply(context, currentArgs);
         };
 
-        // Wrap around interceptors: first registered is outer-most
         if (interceptors.around.length > 0) {
             const aroundInterceptors = [...interceptors.around].reverse();
             for (const interceptor of aroundInterceptors) {
                 const next = methodToExecute;
-                methodToExecute = async (...currentArgs: any[]) => {
+                methodToExecute = async (...currentArgs: unknown[]): Promise<unknown> => {
                     return await interceptor.handler.apply(context, [
                         context,
                         next,
@@ -151,8 +142,6 @@ class InterceptorManager {
 
         let result = await methodToExecute(...args);
 
-        // Execute 'after' interceptors
-        // After interceptors receive (subject, result, ...args) and must return result
         for (const interceptor of interceptors.after) {
             result = await interceptor.handler.apply(context, [context, result, ...args]);
         }
@@ -160,25 +149,15 @@ class InterceptorManager {
         return result;
     }
 
-    /**
-     * Create a proxy that intercepts method calls on an object (e.g. module
-     * exports). `namespace` scopes the interceptor keys; `useAsync` picks the
-     * async or sync chain.
-     */
-    intercept(target: object, namespace: string, useAsync: boolean = true) {
+    intercept<T extends object>(target: T, namespace: string, useAsync: boolean = true): T {
         return new Proxy(target, {
-            get: (obj: any, prop) => {
-                const value = obj[prop];
+            get: (obj, prop, receiver) => {
+                const value: unknown = Reflect.get(obj, prop, receiver);
                 if (typeof value === "function") {
-                    return (...args: any[]) => {
+                    const fn = (...args: unknown[]): unknown => Reflect.apply(value, obj, args);
+                    return (...args: unknown[]): unknown => {
                         const method = useAsync ? this.execute : this.executeSync;
-                        return method.call(
-                            this,
-                            `${namespace}::${String(prop)}`,
-                            value,
-                            obj,
-                            ...args,
-                        );
+                        return method.call(this, `${namespace}::${String(prop)}`, fn, obj, ...args);
                     };
                 }
                 return value;

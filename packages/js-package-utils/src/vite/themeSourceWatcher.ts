@@ -18,14 +18,14 @@ const DEBOUNCE_MS = 150;
 // The source roots whose structure feeds the inheritance map: every opted-in
 // module's web dir plus the theme and its parent chain. Adding/removing a
 // `.vue`/`.ts`/`.js` under these changes what `Vendor_Module::` can resolve.
-function collectWatchDirs(themeName) {
-    const dirs = new Set();
+function collectWatchDirs(themeName: string): string[] {
+    const dirs = new Set<string>();
     for (const [, definition] of configResolver.getModulesConfigArray()) {
         if (definition?.src) dirs.add(path.resolve(definition.src, MODULE_WEB_PATH));
     }
     const themes = configResolver.getMagentoConfig().themes;
-    const seen = new Set();
-    let name = themeName;
+    const seen = new Set<string>();
+    let name: string | null | undefined = themeName;
     while (name && themes[name] && !seen.has(name)) {
         seen.add(name);
         if (themes[name].src) dirs.add(themes[name].src);
@@ -44,16 +44,29 @@ function collectWatchDirs(themeName) {
  * idempotent, so the burst of events when the watch dirs are first scanned
  * collapses to a single no-op.
  */
-export default function themeSourceWatcher(themeName) {
+interface WatcherServer {
+    watcher: {
+        add(paths: string | readonly string[]): void;
+        on(event: string, listener: (file: string) => void): void;
+    };
+    config: {
+        logger: {
+            info(msg: string): void;
+            error(msg: string): void;
+        };
+    };
+}
+
+export default function themeSourceWatcher(themeName: string) {
     return {
         name: "mage-obsidian:theme-source-watcher",
-        apply: "serve",
-        configureServer(server) {
+        apply: "serve" as const,
+        configureServer(server: WatcherServer) {
             for (const dir of collectWatchDirs(themeName)) {
                 server.watcher.add(dir);
             }
 
-            let timer = null;
+            let timer: ReturnType<typeof setTimeout> | null = null;
             let running = false;
             let queued = false;
 
@@ -73,8 +86,9 @@ export default function themeSourceWatcher(themeName) {
                         `[mage-obsidian] sources changed — refreshed ${themeName} import resolution`,
                     );
                 } catch (error) {
+                    const message = error instanceof Error ? error.message : String(error);
                     server.config.logger.error(
-                        `[mage-obsidian] failed to refresh import resolution: ${error?.message ?? error}`,
+                        `[mage-obsidian] failed to refresh import resolution: ${message}`,
                     );
                 } finally {
                     running = false;
@@ -90,7 +104,7 @@ export default function themeSourceWatcher(themeName) {
                 timer = setTimeout(regenerate, DEBOUNCE_MS);
             };
 
-            const onChange = (file) => {
+            const onChange = (file: string) => {
                 if (!SOURCE_EXT.test(file) || IGNORED.test(file)) return;
                 schedule();
             };

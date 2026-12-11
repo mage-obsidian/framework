@@ -12,70 +12,120 @@ import { validateContract } from "./contractValidator.ts";
 const REGENERATE_HINT =
     "Try running `bin/magento mage-obsidian:frontend:config --generate` to generate the configuration file.";
 
-// Minimal shapes for the generated contract entries. Only `src` (and the theme
-// `parent`) are typed today; the rest stays open as the engine is typed
-// progressively. The contract itself is validated at runtime by validateContract.
-interface ModuleDefinition {
+export type ConfigErrorCode = "CONTRACT_READ_ERROR" | "CONTRACT_PARSE_ERROR" | "CONTRACT_INVALID";
+
+export class ConfigResolverError extends Error {
+    readonly code: ConfigErrorCode;
+    readonly details: readonly string[];
+    readonly hint: string;
+
+    constructor(
+        code: ConfigErrorCode,
+        message: string,
+        details: readonly string[] = [],
+        options?: ErrorOptions,
+    ) {
+        super(message, options);
+        this.name = "ConfigResolverError";
+        this.code = code;
+        this.details = details;
+        this.hint = REGENERATE_HINT;
+    }
+
+    format(): string {
+        return [this.message, ...this.details, this.hint].join("\n");
+    }
+}
+
+export interface ModuleDefinition {
     src: string;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 
-interface ThemeDefinition {
+export interface ThemeDefinition {
     src: string;
-    parent?: string;
-    [key: string]: any;
+    parent?: string | null;
+    [key: string]: unknown;
 }
 
-// Cached contract, invalidated by the file's mtime. A per-process `const` read
-// at import time never picked up a regenerated contract (e.g. a module enabled
-// while a long-lived dev server runs), so caches keyed only by theme served
-// stale results. Reloading on mtime change makes the contract — and the hash
-// derived from it — track the file.
-let cached = null; // { mtimeMs, config, hash }
-
-function fail(message, extra = []) {
-    console.error(message);
-    extra.forEach((line) => console.error(line));
-    console.error(REGENERATE_HINT);
-    process.exit(1);
+export interface FrontendContract {
+    schema_version: string;
+    mode: string;
+    modules: Record<string, ModuleDefinition>;
+    themes: Record<string, ThemeDefinition>;
+    allModules: string[];
+    VUE_COMPONENTS_PATH: string;
+    JS_PATH: string;
+    FOLDERS_TO_WATCH: string[];
+    ALLOWED_EXTENSIONS: string[];
+    MODULE_CSS_EXTEND_FILE: string;
+    MODULE_CONFIG_FILE: string;
+    THEME_CONFIG_FILE: string;
+    THEME_CSS_SOURCE_FILE: string;
+    THEME_FILES_PATH: string;
+    LIB_PATH: string;
+    [key: string]: unknown;
 }
 
-function loadContract() {
-    let stats;
+interface CachedContract {
+    mtimeMs: number;
+    config: FrontendContract;
+    hash: string;
+}
+
+let cached: CachedContract | null = null;
+
+function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
+
+function isFrontendContract(value: unknown): value is FrontendContract {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function loadContractEntry(): CachedContract {
+    let stats: fs.Stats;
     try {
         stats = fs.statSync(DEPENDENCY_CONFIG_FILE_PATH);
     } catch (error) {
-        fail(
-            `Error reading configuration file at ${DEPENDENCY_CONFIG_FILE_PATH}: ${error.message}`,
+        throw new ConfigResolverError(
+            "CONTRACT_READ_ERROR",
+            `Error reading configuration file at ${DEPENDENCY_CONFIG_FILE_PATH}: ${errorMessage(error)}`,
+            [],
+            { cause: error },
         );
     }
 
     if (cached && cached.mtimeMs === stats.mtimeMs) {
-        return cached.config;
+        return cached;
     }
 
-    let config;
+    let rawConfig: unknown;
     try {
-        config = JSON.parse(fs.readFileSync(DEPENDENCY_CONFIG_FILE_PATH, "utf-8"));
+        rawConfig = JSON.parse(fs.readFileSync(DEPENDENCY_CONFIG_FILE_PATH, "utf-8"));
     } catch (error) {
-        fail(
-            `Error reading or parsing configuration file at ${DEPENDENCY_CONFIG_FILE_PATH}: ${error.message}`,
+        throw new ConfigResolverError(
+            "CONTRACT_PARSE_ERROR",
+            `Error reading or parsing configuration file at ${DEPENDENCY_CONFIG_FILE_PATH}: ${errorMessage(error)}`,
+            [],
+            { cause: error },
         );
     }
 
-    const validation = validateContract(config);
-    if (!validation.ok) {
-        fail(`Invalid MageObsidian frontend contract at ${DEPENDENCY_CONFIG_FILE_PATH}:`, [
-            ...validation.errors.map((message) => `  - ${message}`),
-            "If the version differs, the PHP module and JS engine are out of sync — align their versions, then regenerate.",
-        ]);
+    const validation = validateContract(rawConfig);
+    if (!validation.ok || !isFrontendContract(rawConfig)) {
+        throw new ConfigResolverError(
+            "CONTRACT_INVALID",
+            `Invalid MageObsidian frontend contract at ${DEPENDENCY_CONFIG_FILE_PATH}:`,
+            [
+                ...validation.errors.map((message) => `  - ${message}`),
+                "If the version differs, the PHP module and JS engine are out of sync — align their versions, then regenerate.",
+            ],
+        );
     }
 
-    config = withAbsoluteSources(config, MAGENTO_ROOT);
+    const config = withAbsoluteSources(rawConfig, MAGENTO_ROOT);
 
-    // Hash the parts that change the build graph (which modules/themes exist and
-    // their resolution). Caches downstream key on this so a changed module set
-    // invalidates them, rather than serving a result keyed only by theme name.
     const hash = crypto
         .createHash("sha1")
         .update(
@@ -88,37 +138,36 @@ function loadContract() {
         .digest("hex");
 
     cached = { mtimeMs: stats.mtimeMs, config, hash };
-    return config;
+    return cached;
 }
 
-const getContract = () => loadContract();
+const getContract = (): FrontendContract => loadContractEntry().config;
 
-export const getMagentoConfig = () => getContract();
-export const getContractHash = () => {
-    getContract();
-    return cached.hash;
-};
-export const getModulesConfigArray = () =>
-    Object.entries(getContract().modules) as [string, ModuleDefinition][];
-export const getThemesConfigArray = () =>
-    Object.entries(getContract().themes) as [string, ThemeDefinition][];
-export const getAllMagentoModulesEnabled = () => getContract().allModules;
-export const isDev = () => getContract().mode !== "production";
+export const getMagentoConfig = (): FrontendContract => getContract();
+export const getContractHash = (): string => loadContractEntry().hash;
+export const getModulesConfigArray = (): [string, ModuleDefinition][] =>
+    Object.entries(getContract().modules);
+export const getThemesConfigArray = (): [string, ThemeDefinition][] =>
+    Object.entries(getContract().themes);
+export const getAllMagentoModulesEnabled = (): string[] => getContract().allModules;
+export const isDev = (): boolean => getContract().mode !== "production";
 
-export const getOutputDirFromTheme = (themePath) => path.resolve(themePath, OUTPUT_THEME_DIR);
+export const getOutputDirFromTheme = (themePath: string): string =>
+    path.resolve(themePath, OUTPUT_THEME_DIR);
 
-export const getModuleDefinition = (moduleName): ModuleDefinition =>
+export const getModuleDefinition = (moduleName: string): ModuleDefinition =>
     getContract().modules[moduleName];
 
-export const getThemeDefinition = (themeName): ThemeDefinition => getContract().themes[themeName];
+export const getThemeDefinition = (themeName: string): ThemeDefinition =>
+    getContract().themes[themeName];
 
 export const MODE = process.env.NODE_ENV;
 
-export function resolveLibPath(lib) {
+export function resolveLibPath(lib: string): string {
     return path.join(getContract().LIB_PATH, lib);
 }
 
-export function resolveNodePath(packageName) {
+export function resolveNodePath(packageName: string): string {
     try {
         const resolvedPath = import.meta.resolve(packageName);
         return resolvedPath.replace("file://", "");
@@ -128,11 +177,12 @@ export function resolveNodePath(packageName) {
     }
 }
 
-export function resolveLibRealPath(lib) {
+export function resolveLibRealPath(lib: string): string {
     return MODE === "production" ? lib : resolveNodePath(lib);
 }
 
 export default {
+    ConfigResolverError,
     getMagentoConfig,
     getContractHash,
     getModulesConfigArray,

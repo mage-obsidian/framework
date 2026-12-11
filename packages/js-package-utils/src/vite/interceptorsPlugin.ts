@@ -2,11 +2,21 @@
 //
 // SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
-import generateInterceptorsService from "../core/generateInterceptors.ts";
+import generateInterceptorsService, {
+    type GeneratedInterceptorEntry,
+} from "../core/generateInterceptors.ts";
+
+interface ResolveContext {
+    resolve(
+        source: string,
+        importer?: string,
+        options?: { skipSelf?: boolean },
+    ): Promise<{ id: string } | null>;
+}
 
 export default function interceptorsPlugin(options: { themeName?: string } = {}) {
     const { themeName } = options;
-    const interceptorsMap = new Map(); // path -> interceptorData
+    const interceptorsMap = new Map<string, GeneratedInterceptorEntry>();
 
     return {
         name: "mage-obsidian:interceptors",
@@ -39,7 +49,11 @@ export default function interceptorsPlugin(options: { themeName?: string } = {})
             }
         },
 
-        async resolveId(source, importer) {
+        async resolveId(
+            this: ResolveContext,
+            source: string,
+            importer?: string,
+        ): Promise<string | null> {
             // Skip if we haven't loaded interceptors or if it's a virtual module
             if (interceptorsMap.size === 0 || source.startsWith("\0")) return null;
 
@@ -65,7 +79,7 @@ export default function interceptorsPlugin(options: { themeName?: string } = {})
             return null;
         },
 
-        load(id) {
+        load(id: string): string | null {
             if (id.startsWith("\0interceptor:")) {
                 const originalPath = id.slice("\0interceptor:".length);
                 const data = interceptorsMap.get(originalPath);

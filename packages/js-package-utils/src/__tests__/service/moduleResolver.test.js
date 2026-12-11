@@ -316,3 +316,67 @@ describe("invalidateTheme", () => {
         expect(readdir).toHaveBeenCalled(); // cache cleared -> recomputed from disk
     });
 });
+
+describe("lazy contract loading", () => {
+    beforeEach(() => {
+        vi.resetModules();
+    });
+
+    test("does not read the contract at import time", async () => {
+        const mockConfig = createMockConfigResolver("a").default;
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: mockConfig,
+        }));
+
+        const mod = await import("#core/moduleResolver.ts");
+
+        expect(mockConfig.getMagentoConfig).not.toHaveBeenCalled();
+
+        await mod.default.getAllJsVueFilesWithInheritance("Vendor/theme-a");
+
+        expect(mockConfig.getMagentoConfig).toHaveBeenCalled();
+    });
+});
+
+describe("indexed theme override resolution", () => {
+    beforeEach(() => {
+        vi.resetModules();
+        vi.restoreAllMocks();
+    });
+
+    test("only scans enabled module directories that actually exist in each theme", async () => {
+        const mockConfig = createMockConfigResolver("a").default;
+        const baseConfig = mockConfig.getMagentoConfig();
+        const extraModules = Array.from({ length: 50 }, (_, i) => `Magento_Absent${i}`);
+        const expandedAllModules = [...baseConfig.allModules, ...extraModules];
+        mockConfig.getAllMagentoModulesEnabled = vi.fn(() => expandedAllModules);
+
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: mockConfig,
+        }));
+
+        const existsSpy = vi.spyOn(fs, "existsSync");
+        const moduleResolver = (await import("#core/moduleResolver.ts")).default;
+
+        const result = await moduleResolver.getAllJsVueFilesWithInheritance("Vendor/theme-c");
+
+        expect(result["Vendor_ModuleNameA/components/ComponentA"]).toBe(
+            path.resolve(
+                MAGENTO_SCENARIOS_PATH,
+                "app/design/frontend/Vendor/theme-a/Vendor_ModuleNameA/web/components/ComponentA.vue",
+            ),
+        );
+        expect(result["Vendor_ModuleNameB/components/ComponentA"]).toBe(
+            path.resolve(
+                MAGENTO_SCENARIOS_PATH,
+                "app/design/frontend/Vendor/theme-c/Vendor_ModuleNameB/web/components/ComponentA.vue",
+            ),
+        );
+        const probedAbsent = existsSpy.mock.calls.some(([target]) =>
+            String(target).includes("Magento_Absent"),
+        );
+        expect(probedAbsent).toBe(false);
+    });
+});

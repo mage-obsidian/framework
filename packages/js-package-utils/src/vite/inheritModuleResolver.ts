@@ -9,11 +9,11 @@ import configResolver from "../core/configResolver.ts";
 export default function customResolverPlugin() {
     const validComponentExtensions = configResolver.getMagentoConfig().ALLOWED_EXTENSIONS;
 
-    const hasValidExtension = (filePath) =>
-        validComponentExtensions.some((ext) => filePath.endsWith(ext));
-    const hasExtension = (filePath) => !!path.extname(filePath);
+    const hasValidExtension = (filePath: string): boolean =>
+        validComponentExtensions.some((ext: string) => filePath.endsWith(ext));
+    const hasExtension = (filePath: string): boolean => !!path.extname(filePath);
 
-    const resolveComponentPath = (moduleName, filePath) => {
+    const resolveComponentPath = (moduleName: string, filePath: string): string | undefined => {
         if (!filePath.startsWith("components/") && !filePath.startsWith("js/")) {
             filePath = "components/" + filePath;
         }
@@ -24,8 +24,8 @@ export default function customResolverPlugin() {
     return {
         name: "inherit-resolver",
         resolveId: {
-            order: "pre",
-            handler(id) {
+            order: "pre" as const,
+            handler(id: string): string | undefined {
                 if (!id) {
                     return;
                 }

@@ -2,7 +2,7 @@
 //
 // SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
-import themeResolver from "./themeResolverSync.ts";
+import themeResolver, { type ThemeConfig } from "./themeResolverSync.ts";
 import path from "node:path";
 import {
     CMS_CONTENT_DIR,
@@ -12,78 +12,85 @@ import {
     THEME_MODULE_WEB_PATH,
 } from "../config/default.ts";
 import { resolveFileByTheme, getAllJsVueFilesWithInheritanceCached } from "./moduleResolver.ts";
-import configResolver from "./configResolver.ts";
+import configResolver, { type FrontendContract } from "./configResolver.ts";
 import { getThemeChain, getThemeChainFromRoot } from "./themeChain.ts";
 import fs from "node:fs/promises";
 
-const { getMagentoConfig, getModuleDefinition, getThemeDefinition, getModulesConfigArray } =
-    configResolver;
+interface CssFileNames {
+    moduleCssExtendFile: string;
+    themeCssSourceFile: string;
+}
 
-const MODULE_CSS_EXTEND_FILE = getMagentoConfig().MODULE_CSS_EXTEND_FILE;
-const THEME_CSS_SOURCE_FILE = getMagentoConfig().THEME_CSS_SOURCE_FILE;
+let cachedContractRef: FrontendContract | null = null;
+let cachedCssFileNames: CssFileNames | null = null;
 
-// Module CSS is imported before Tailwind's own entry, so a module that opens
-// `@layer components` would be the first to name it and the layer would end up
-// ordered ahead of `base` — where preflight resets `background`/`border-radius`
-// on every button. Declaring the order up front (legal before @import, and the
-// same list Tailwind emits) keeps components between base and utilities.
+function getCssFileNames(): CssFileNames {
+    const config = configResolver.getMagentoConfig();
+    if (cachedContractRef === config && cachedCssFileNames) {
+        return cachedCssFileNames;
+    }
+    cachedContractRef = config;
+    cachedCssFileNames = {
+        moduleCssExtendFile: config.MODULE_CSS_EXTEND_FILE,
+        themeCssSourceFile: config.THEME_CSS_SOURCE_FILE,
+    };
+    return cachedCssFileNames;
+}
+
 const LAYER_ORDER = "@layer theme, base, components, utilities;\n";
 
-async function getThemeImports(themeName, themeConfig?) {
-    if (!themeConfig) {
-        themeConfig = await themeResolver.getThemeConfig(themeName);
-    }
+async function getThemeImports(
+    themeName: string,
+    themeConfig?: ThemeConfig | null,
+): Promise<string> {
+    const resolvedThemeConfig = themeConfig ?? (await themeResolver.getThemeConfig(themeName));
+    const { themeCssSourceFile } = getCssFileNames();
 
-    const chain = [];
+    const chain: string[] = [];
     for (const name of getThemeChain(themeName)) {
         chain.unshift(name);
-        const config = name === themeName ? themeConfig : await themeResolver.getThemeConfig(name);
+        const config =
+            name === themeName ? resolvedThemeConfig : await themeResolver.getThemeConfig(name);
         if (!config?.includeCssSourceFromParentThemes) break;
     }
 
     let imports = "";
     for (const name of chain) {
-        const themePath = getThemeDefinition(name).src;
-        imports += `@import "${path.join(themePath, THEME_MODULE_WEB_PATH, THEME_CSS_FOLDER, THEME_CSS_SOURCE_FILE)}";\n`;
+        const themePath = configResolver.getThemeDefinition(name).src;
+        imports += `@import "${path.join(themePath, THEME_MODULE_WEB_PATH, THEME_CSS_FOLDER, themeCssSourceFile)}";\n`;
     }
     return imports;
 }
 
-function resolveModuleCssSourcePath(moduleName, themeName) {
+function resolveModuleCssSourcePath(moduleName: string, themeName: string): string {
+    const { moduleCssExtendFile } = getCssFileNames();
     let moduleConfigSourcePath = resolveFileByTheme(
         themeName,
         moduleName,
-        path.join("css", MODULE_CSS_EXTEND_FILE),
+        path.join("css", moduleCssExtendFile),
     );
     if (!moduleConfigSourcePath) {
-        const moduleDefinition = getModuleDefinition(moduleName);
+        const moduleDefinition = configResolver.getModuleDefinition(moduleName);
         moduleConfigSourcePath = path.join(
             moduleDefinition.src,
             MODULE_WEB_PATH,
             "css",
-            MODULE_CSS_EXTEND_FILE,
+            moduleCssExtendFile,
         );
     }
     return moduleConfigSourcePath;
 }
 
-// Walk the theme -> parent chain emitting a @source for each theme root so
-// Tailwind scans the Twig/phtml templates of every theme in the inheritance
-// chain (a child theme's classes plus everything it inherits unchanged).
-async function getThemeTemplateSources(themeName) {
-    let sources = "";
-    for (const name of getThemeChainFromRoot(themeName)) {
-        sources += `@source "${getThemeDefinition(name).src}";\n`;
-    }
-    return sources;
+function getThemeTemplateSourcePaths(themeName: string): string[] {
+    return getThemeChainFromRoot(themeName).map(
+        (name) => configResolver.getThemeDefinition(name).src,
+    );
 }
 
-// Reads the source-scan opt-out: a theme (merged with its parents) lists the
-// modules whose files Tailwind must NOT scan via `ignoredTailwindConfigFromModules`
-// in theme.config.js — an array of module names, or "all" to skip every module.
-// The theme's own files are always scanned.
-async function getScanExclusions(themeName) {
-    const themeConfig = await themeResolver.getThemeConfig(themeName);
+function getScanExclusionsFromConfig(themeConfig: ThemeConfig | null): {
+    ignoreAllModules: boolean;
+    excludedModules: Set<string>;
+} {
     const ignored = themeConfig?.ignoredTailwindConfigFromModules;
     return {
         ignoreAllModules: ignored === "all",
@@ -91,93 +98,155 @@ async function getScanExclusions(themeName) {
     };
 }
 
-// Templates (.twig/.phtml) are not auto-scanned by Tailwind in this pipeline
-// (its base path is the Vite root, not the Magento tree), and the engine only
-// emits @source for JS/Vue components. This registers the template dirs of
-// every compatible module plus the whole theme inheritance chain, mirroring how
-// components already resolve module + parent-theme sources, and honours the
-// per-module scan opt-out.
-async function getTemplateSources(themeName) {
-    const { ignoreAllModules, excludedModules } = await getScanExclusions(themeName);
-    let sources = "";
+async function pathExists(targetPath: string): Promise<boolean> {
+    try {
+        await fs.access(targetPath);
+        return true;
+    } catch {
+        return false;
+    }
+}
 
-    if (!ignoreAllModules) {
-        for (const [moduleName, moduleConfig] of getModulesConfigArray()) {
-            if (excludedModules.has(moduleName)) continue;
-            const templatesDir = path.join(moduleConfig.src, MODULE_TEMPLATES_PATH);
-            try {
-                await fs.access(templatesDir);
-                sources += `@source "${templatesDir}";\n`;
-            } catch {
-                // module ships no frontend templates
-            }
+function toDirectoryPrefixes(directoryPaths: readonly string[]): {
+    exact: Set<string>;
+    prefixes: string[];
+} {
+    const exact = new Set<string>();
+    const prefixes: string[] = [];
+    for (const dir of directoryPaths) {
+        const normalized = path.resolve(dir);
+        if (exact.has(normalized)) continue;
+        exact.add(normalized);
+        prefixes.push(normalized.endsWith(path.sep) ? normalized : `${normalized}${path.sep}`);
+    }
+    return { exact, prefixes };
+}
+
+function isCoveredByDirectories(
+    filePath: string,
+    dirs: { exact: ReadonlySet<string>; prefixes: readonly string[] },
+): boolean {
+    const normalizedFile = path.resolve(filePath);
+    if (dirs.exact.has(normalizedFile)) return true;
+    for (const prefix of dirs.prefixes) {
+        if (normalizedFile.startsWith(prefix)) {
+            return true;
         }
     }
-
-    sources += await getThemeTemplateSources(themeName);
-    sources += await getCmsContentSource(themeName);
-    return sources;
+    return false;
 }
 
-// Classes an author writes in a CMS page or block live in a database, which no
-// scanner can read. `mage-obsidian:cms:export` dumps that content to files;
-// this registers the directory so the build covers everything that existed when
-// it ran. A theme opts out with `scanCmsContent: false`, and a missing
-// directory just means the export was never run.
-async function getCmsContentSource(themeName) {
-    const themeConfig = await themeResolver.getThemeConfig(themeName);
-    if (themeConfig?.scanCmsContent === false) return "";
-
-    try {
-        await fs.access(CMS_CONTENT_DIR);
-    } catch {
-        return "";
+function deduplicatePaths(paths: readonly string[]): string[] {
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const entry of paths) {
+        const normalized = path.resolve(entry);
+        if (seen.has(normalized)) continue;
+        seen.add(normalized);
+        unique.push(entry);
     }
-    return `@source "${CMS_CONTENT_DIR}";\n`;
+    return unique;
 }
 
-async function getVueComponentsSource(themeName) {
-    const { ignoreAllModules, excludedModules } = await getScanExclusions(themeName);
+function formatSources(paths: readonly string[]): string {
+    return paths.map((entry) => `@source "${entry}";\n`).join("");
+}
+
+async function getCmsContentSourcePath(themeConfig: ThemeConfig | null): Promise<string | null> {
+    if (themeConfig?.scanCmsContent === false) return null;
+    return (await pathExists(CMS_CONTENT_DIR)) ? CMS_CONTENT_DIR : null;
+}
+
+async function getTemplateSourcePaths(
+    themeName: string,
+    themeConfig: ThemeConfig | null,
+): Promise<string[]> {
+    const { ignoreAllModules, excludedModules } = getScanExclusionsFromConfig(themeConfig);
+
+    const moduleTemplateDirsPromise = ignoreAllModules
+        ? Promise.resolve<string[]>([])
+        : Promise.all(
+              configResolver
+                  .getModulesConfigArray()
+                  .filter(([moduleName]) => !excludedModules.has(moduleName))
+                  .map(async ([, moduleConfig]): Promise<string | null> => {
+                      const templatesDir = path.join(moduleConfig.src, MODULE_TEMPLATES_PATH);
+                      return (await pathExists(templatesDir)) ? templatesDir : null;
+                  }),
+          ).then((dirs) => dirs.filter((dir): dir is string => dir !== null));
+
+    const [moduleTemplateDirs, cmsPath] = await Promise.all([
+        moduleTemplateDirsPromise,
+        getCmsContentSourcePath(themeConfig),
+    ]);
+
+    const themePaths = getThemeTemplateSourcePaths(themeName);
+    const allPaths = [...moduleTemplateDirs, ...themePaths];
+    if (cmsPath) {
+        allPaths.push(cmsPath);
+    }
+    return deduplicatePaths(allPaths);
+}
+
+async function getTemplateSources(themeName: string): Promise<string> {
+    const themeConfig = await themeResolver.getThemeConfig(themeName);
+    const paths = await getTemplateSourcePaths(themeName, themeConfig);
+    return formatSources(paths);
+}
+
+async function getVueComponentSourcePaths(
+    themeName: string,
+    themeConfig: ThemeConfig | null,
+    directorySources: readonly string[],
+): Promise<string[]> {
+    const { ignoreAllModules, excludedModules } = getScanExclusionsFromConfig(themeConfig);
     const vueComponents = await getAllJsVueFilesWithInheritanceCached(themeName);
-    // Inheritance keys look like "Vendor_Module/components/X" or "Theme/...";
-    // "Theme" entries are the theme's own files and are always scanned.
-    const vueComponentSources = Object.entries(vueComponents)
+    const dirIndex = toDirectoryPrefixes(directorySources);
+    const filteredPaths = Object.entries(vueComponents)
         .filter(([key]) => {
             const owner = key.split("/")[0];
             if (owner === "Theme") return true;
             if (ignoreAllModules) return false;
             return !excludedModules.has(owner);
         })
-        .map(([, url]) => `@source "${url}";\n`);
-    return vueComponentSources.join("");
+        .map(([, url]) => url)
+        .filter((url) => !isCoveredByDirectories(url, dirIndex));
+
+    return deduplicatePaths(filteredPaths);
 }
 
-async function getCssImports(themeName) {
+async function getCssImports(themeName: string): Promise<string> {
     const themeConfig = await themeResolver.getThemeConfig(themeName);
-    const excludedModules = new Set(themeConfig.ignoredCssFromModules || []);
-    const modulesConfig = getModulesConfigArray();
+    const excludedModules = new Set(
+        Array.isArray(themeConfig?.ignoredCssFromModules) ? themeConfig.ignoredCssFromModules : [],
+    );
+    const modulesConfig = configResolver.getModulesConfigArray();
 
-    const cssSource = await getVueComponentsSource(themeName);
-    let cssImports = "";
+    const templateSourcePaths = await getTemplateSourcePaths(themeName, themeConfig);
 
-    if (themeConfig.ignoredCssFromModules !== "all") {
-        for (const [moduleName] of modulesConfig) {
-            if (excludedModules.has(moduleName)) continue;
+    const moduleImportsPromise =
+        themeConfig?.ignoredCssFromModules === "all"
+            ? Promise.resolve<string[]>([])
+            : Promise.all(
+                  modulesConfig
+                      .filter(([moduleName]) => !excludedModules.has(moduleName))
+                      .map(async ([moduleName]): Promise<string | null> => {
+                          const filePath = resolveModuleCssSourcePath(moduleName, themeName);
+                          return (await pathExists(filePath)) ? `@import "${filePath}";\n` : null;
+                      }),
+              ).then((entries) => entries.filter((entry): entry is string => entry !== null));
 
-            const filePath = resolveModuleCssSourcePath(moduleName, themeName);
-            try {
-                await fs.access(filePath);
-                cssImports += `@import "${filePath}";\n`;
-            } catch {
-                // ignore if file doesn't exist
-            }
-        }
-    }
+    const [vueComponentPaths, moduleImports, themeImports] = await Promise.all([
+        getVueComponentSourcePaths(themeName, themeConfig, templateSourcePaths),
+        moduleImportsPromise,
+        getThemeImports(themeName, themeConfig),
+    ]);
 
-    cssImports += await getThemeImports(themeName);
-
-    const templateSources = await getTemplateSources(themeName);
-    return `${LAYER_ORDER}${cssSource}${templateSources}\n${cssImports}`;
+    const allSources = formatSources(
+        deduplicatePaths([...vueComponentPaths, ...templateSourcePaths]),
+    );
+    const cssImports = `${moduleImports.join("")}${themeImports}`;
+    return `${LAYER_ORDER}${allSources}\n${cssImports}`;
 }
 
 export default getCssImports;

@@ -4,12 +4,26 @@
 // SPDX-License-Identifier: MIT
 import moduleResolver from "../core/moduleResolver.ts";
 
+interface MiddlewareRequest {
+    url?: string;
+}
+
+interface MiddlewareResponse {
+    setHeader(name: string, value: string): void;
+}
+
+interface MiddlewareServer {
+    middlewares: {
+        use(fn: (req: MiddlewareRequest, res: MiddlewareResponse, next: () => void) => void): void;
+    };
+}
+
 export default () => {
     return {
         name: "handle-magento-routes-middleware",
-        configureServer(server) {
+        configureServer(server: MiddlewareServer) {
             server.middlewares.use((req, res, next) => {
-                const url = req.url;
+                const url = req.url ?? "";
 
                 const components = moduleResolver.getAllJsVueFilesWithInheritanceCached();
                 const matchedKey = Object.keys(components).find((key) => url.includes(key));

@@ -230,3 +230,92 @@ describe("getTemplateSources", () => {
         });
     });
 });
+
+describe("cssResolver lazy contract loading", () => {
+    beforeEach(() => {
+        vi.resetModules();
+    });
+
+    test("does not read the contract at import time", async () => {
+        const mockConfig = createMockConfigResolver("a").default;
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: mockConfig,
+        }));
+
+        const { getTemplateSources } = await import("#core/cssResolver.ts");
+
+        expect(mockConfig.getMagentoConfig).not.toHaveBeenCalled();
+
+        await getTemplateSources("Vendor/theme-a");
+
+        expect(mockConfig.getModulesConfigArray).toHaveBeenCalled();
+    });
+});
+
+describe("cssResolver @source deduplication", () => {
+    beforeEach(() => {
+        vi.resetModules();
+    });
+
+    test("omits duplicate @source lines and files already covered by a theme root @source", async () => {
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: createMockConfigResolver("a").default,
+        }));
+        const themeComponent = abs(
+            "app/design/frontend/Vendor/theme-a/web/components/ComponentA.vue",
+        );
+        const themeModuleOverride = abs(
+            "app/design/frontend/Vendor/theme-c/Vendor_ModuleNameB/web/components/ComponentA.vue",
+        );
+        const moduleComponent = abs(
+            "app/code/Vendor/ModuleNameC/view/frontend/web/components/ComponentA.vue",
+        );
+        const siblingPrefixComponent = abs(
+            "app/design/frontend/Vendor/theme-a-extra/web/components/Other.vue",
+        );
+        const actualModuleResolver = await vi.importActual("#core/moduleResolver.ts");
+        vi.doMock("#core/moduleResolver.ts", () => ({
+            ...actualModuleResolver,
+            getAllJsVueFilesWithInheritanceCached: vi.fn(async () => ({
+                "Theme/components/ComponentA": themeComponent,
+                "Vendor_ModuleNameB/components/ComponentA": themeModuleOverride,
+                "Vendor_ModuleNameC/components/ComponentA": moduleComponent,
+                "Vendor_ModuleNameC/components/Duplicate": moduleComponent,
+                "Vendor_ModuleNameC/components/Sibling": siblingPrefixComponent,
+            })),
+        }));
+
+        const getCssImports = (await import("#core/cssResolver.ts")).default;
+        const out = await getCssImports("Vendor/theme-c");
+        const sourceLines = out.split("\n").filter((line) => line.startsWith("@source "));
+
+        expect(new Set(sourceLines).size).toBe(sourceLines.length);
+        expect(sourceLines).not.toContain(`@source "${themeComponent}";`);
+        expect(sourceLines).not.toContain(`@source "${themeModuleOverride}";`);
+        expect(sourceLines).toContain(`@source "${moduleComponent}";`);
+        expect(sourceLines).toContain(`@source "${siblingPrefixComponent}";`);
+        expect(sourceLines).toContain(`@source "${abs("app/design/frontend/Vendor/theme-a")}";`);
+        expect(sourceLines).toContain(`@source "${abs("app/design/frontend/Vendor/theme-c")}";`);
+    });
+
+    test("deduplicates directory @source lines when CMS path matches an existing source", async () => {
+        const themeADir = abs("app/design/frontend/Vendor/theme-a");
+        const actualDefault = await vi.importActual("#config/default.ts");
+        vi.doMock("#config/default.ts", () => ({
+            ...actualDefault,
+            CMS_CONTENT_DIR: themeADir,
+        }));
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: createMockConfigResolver("a").default,
+        }));
+
+        const { getTemplateSources } = await import("#core/cssResolver.ts");
+        const out = await getTemplateSources("Vendor/theme-a");
+        const matches = out.split("\n").filter((line) => line === `@source "${themeADir}";`);
+
+        expect(matches).toHaveLength(1);
+    });
+});

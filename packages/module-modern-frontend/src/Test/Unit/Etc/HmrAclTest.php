@@ -9,18 +9,18 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontend\Test\Unit\Etc;
 
-use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 use PHPUnit\Framework\TestCase;
 
 final class HmrAclTest extends TestCase
 {
     private const string SYSTEM_FILE = __DIR__ . '/../../../etc/adminhtml/system.xml';
     private const string ACL_FILE = __DIR__ . '/../../../etc/acl.xml';
+    private const string HMR_PATH = 'mage_obsidian/hmr/enabled';
     private const string HMR_RESOURCE = 'MageObsidian_ModernFrontend::hmr';
 
     public function testTheHmrFieldLivesOnlyInASectionGuardedByItsOwnResource(): void
     {
-        $sections = $this->sectionsDeclaring(ConfigProvider::HMR_ENABLED);
+        $sections = $this->sectionsDeclaring(self::HMR_PATH);
 
         self::assertCount(1, $sections);
         self::assertSame(self::HMR_RESOURCE, trim((string)$sections[0]->resource));
@@ -31,7 +31,7 @@ final class HmrAclTest extends TestCase
         $system = simplexml_load_file(self::SYSTEM_FILE);
         $fields = $system->xpath(sprintf(
             'system/section[resource="MageObsidian_ModernFrontend::config"]//field[config_path="%s"]',
-            ConfigProvider::HMR_ENABLED
+            self::HMR_PATH
         ));
 
         self::assertSame([], $fields);

@@ -27,6 +27,8 @@ class CompiledTemplateCache
 {
     public const string BASE_PATH = 'cache/twig';
 
+    private const int RETAINED_PREVIOUS_BUILDS = 1;
+
     /**
      * @param Filesystem $filesystem
      * @param BuildSignature $buildSignature
@@ -83,17 +85,31 @@ class CompiledTemplateCache
             return;
         }
 
+        $others = [];
         foreach ($var->search('*', self::BASE_PATH) as $path) {
             $path = rtrim($path, '/');
-            if ($path === $current) {
-                continue;
+            if ($path !== $current) {
+                $others[$path] = $this->modifiedAt($var, $path);
             }
+        }
+
+        arsort($others);
+        foreach (array_slice(array_keys($others), self::RETAINED_PREVIOUS_BUILDS) as $path) {
             try {
                 $var->delete($path);
             } catch (FileSystemException) {
                 // Leftover bytes from an older build are inert once the signature
                 // changed; failing to reclaim them must not break rendering.
             }
+        }
+    }
+
+    private function modifiedAt(WriteInterface $var, string $path): int
+    {
+        try {
+            return (int)($var->stat($path)['mtime'] ?? 0);
+        } catch (FileSystemException) {
+            return 0;
         }
     }
 

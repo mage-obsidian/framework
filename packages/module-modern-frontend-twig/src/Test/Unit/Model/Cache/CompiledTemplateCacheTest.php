@@ -71,10 +71,8 @@ class CompiledTemplateCacheTest extends TestCase
         $this->assertFalse($this->cache()->getDirectory());
     }
 
-    public function testCreatesTheBuildDirectoryAndDropsTheOtherBuilds(): void
+    private function givenAFreshBuildAmong(array $modifiedAtByBuild): void
     {
-        $stale = CompiledTemplateCache::BASE_PATH . '/sig0';
-
         $this->varDirectory->method('isExist')
             ->willReturnMap([
                 [self::CURRENT, false],
@@ -82,21 +80,64 @@ class CompiledTemplateCacheTest extends TestCase
             ]);
         $this->varDirectory->method('search')
             ->with('*', CompiledTemplateCache::BASE_PATH)
-            ->willReturn([$stale . '/', self::CURRENT . '/']);
-        $this->varDirectory->expects($this->once())->method('delete')->with($stale);
+            ->willReturn(array_map(
+                static fn(string $build): string => CompiledTemplateCache::BASE_PATH . '/' . $build . '/',
+                array_keys($modifiedAtByBuild)
+            ));
+        $this->varDirectory->method('stat')
+            ->willReturnCallback(static function (string $path) use ($modifiedAtByBuild): array {
+                $modifiedAt = $modifiedAtByBuild[basename($path)] ?? null;
+                if ($modifiedAt === null) {
+                    throw new FileSystemException(__('gone'));
+                }
+                return ['mtime' => $modifiedAt];
+            });
+    }
+
+    public function testCreatesTheBuildDirectoryAndKeepsThePreviousBuild(): void
+    {
+        $this->givenAFreshBuildAmong(['sig0' => 1000, self::SIGNATURE => 3000]);
+
+        $this->varDirectory->expects($this->never())->method('delete');
         $this->varDirectory->expects($this->once())->method('create')->with(self::CURRENT);
+
+        $this->cache()->getDirectory();
+    }
+
+    public function testDropsOnlyTheBuildsOlderThanThePreviousOne(): void
+    {
+        $this->givenAFreshBuildAmong(['sigA' => 1000, 'sigB' => 3000, 'sigC' => 2000]);
+
+        $deleted = [];
+        $this->varDirectory->method('delete')
+            ->willReturnCallback(static function (string $path) use (&$deleted): bool {
+                $deleted[] = $path;
+                return true;
+            });
+
+        $this->cache()->getDirectory();
+
+        sort($deleted);
+        $this->assertSame(
+            [CompiledTemplateCache::BASE_PATH . '/sigA', CompiledTemplateCache::BASE_PATH . '/sigC'],
+            $deleted
+        );
+    }
+
+    public function testTreatsABuildWhoseAgeCannotBeReadAsTheOldest(): void
+    {
+        $this->givenAFreshBuildAmong(['sigA' => 1000, 'sigB' => null]);
+
+        $this->varDirectory->expects($this->once())
+            ->method('delete')
+            ->with(CompiledTemplateCache::BASE_PATH . '/sigB');
 
         $this->cache()->getDirectory();
     }
 
     public function testKeepsRenderingWhenAnOldBuildCannotBeRemoved(): void
     {
-        $this->varDirectory->method('isExist')
-            ->willReturnMap([
-                [self::CURRENT, false],
-                [CompiledTemplateCache::BASE_PATH, true],
-            ]);
-        $this->varDirectory->method('search')->willReturn([CompiledTemplateCache::BASE_PATH . '/sig0']);
+        $this->givenAFreshBuildAmong(['sigA' => 1000, 'sigB' => 2000]);
         $this->varDirectory->method('delete')->willThrowException(new FileSystemException(__('denied')));
         $this->varDirectory->expects($this->once())->method('create')->with(self::CURRENT);
 

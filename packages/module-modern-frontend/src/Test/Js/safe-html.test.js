@@ -179,11 +179,11 @@ describe("sanitizeHtml: values", () => {
 });
 
 describe("sanitizeHtml: attributes", () => {
-    it("skips a data attribute whose name the DOM refuses and keeps the rest", () => {
-        const element = firstElement('<b data-x<y="2" data-ok="3">bold</b>');
+    it("drops a data attribute whose name the DOM refuses and keeps the element", () => {
+        const element = firstElement('<b data-x<y="2" data-label="3">bold</b>');
 
         expect(element.tagName).toBe("B");
-        expect(element.getAttributeNames()).toEqual(["data-ok"]);
+        expect(element.getAttributeNames()).toEqual(["data-label"]);
         expect(element.textContent).toBe("bold");
     });
 
@@ -211,10 +211,68 @@ describe("sanitizeHtml: attributes", () => {
     it.each(["id", "name", "style", "onclick", "onmouseover", "aria-hidden", "srcset", "x-data"])(
         "drops the %s attribute and keeps the element",
         (attribute) => {
-            const element = firstElement(`<b class="kept" ${attribute}="value">bold</b>`);
+            const element = firstElement(`<b class="price" ${attribute}="value">bold</b>`);
 
             expect(element.tagName).toBe("B");
             expect(element.getAttributeNames()).toEqual(["class"]);
+        },
+    );
+
+    it("keeps only the classes of the platform price markup", () => {
+        expect(
+            firstElement('<span class="fixed inset-0 price z-50 weee price">x</span>').className,
+        ).toBe("price weee");
+    });
+
+    it("drops a class attribute with no platform class", () => {
+        expect(
+            firstElement('<div class="fixed inset-0 z-[9999] bg-white">x</div>').hasAttribute(
+                "class",
+            ),
+        ).toBe(false);
+    });
+
+    it.each([
+        "data-mage-init",
+        "data-bind",
+        "data-role",
+        "data-action",
+        "data-x-data",
+        "data-v-app",
+    ])("drops the %s attribute", (attribute) => {
+        expect(firstElement(`<b ${attribute}="{}">bold</b>`).getAttributeNames()).toEqual([]);
+    });
+
+    it("keeps a numeric price amount and drops anything else", () => {
+        expect(firstElement('<span data-price-amount="45.5">x</span>').dataset.priceAmount).toBe(
+            "45.5",
+        );
+        expect(
+            firstElement('<span data-price-amount="45;alert(1)">x</span>').hasAttribute(
+                "data-price-amount",
+            ),
+        ).toBe(false);
+    });
+
+    it("strips a full-page overlay built from a session message down to its text and link", () => {
+        const overlay = render(
+            '<div class="fixed inset-0 z-50 bg-white" data-mage-init=\'{"redirectUrl":{"url":"https://evil.test/"}}\' data-bind="html: x">' +
+                '<a class="btn btn--solid absolute inset-0" data-action="go" href="https://evil.test/login">Sign in again</a>' +
+                "</div>",
+        );
+
+        expect(overlay.innerHTML).toBe(
+            '<div><a href="https://evil.test/login" rel="noopener noreferrer">Sign in again</a></div>',
+        );
+    });
+
+    it.each(["constructor", "__proto__", "tostring", "valueof", "hasownproperty"])(
+        "drops the %s attribute instead of reading it from the prototype",
+        (attribute) => {
+            const element = firstElement(`<b ${attribute}="x">bold</b>`);
+
+            expect(element.getAttributeNames()).toEqual([]);
+            expect(element.textContent).toBe("bold");
         },
     );
 

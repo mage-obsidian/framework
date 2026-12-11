@@ -83,14 +83,24 @@ const DROPPED_WITH_CONTENT = new Set([
     "math",
 ]);
 
-const GLOBAL_ATTRIBUTES = new Set([
-    "title",
-    "aria-label",
-    "hidden",
-    "role",
-    "lang",
-    "dir",
-    "class",
+const GLOBAL_ATTRIBUTES = new Set(["title", "aria-label", "hidden", "role", "lang", "dir"]);
+
+const PLATFORM_CLASSES = new Set([
+    "price",
+    "price-box",
+    "price-container",
+    "price-wrapper",
+    "price-label",
+    "price-final_price",
+    "price-configured_price",
+    "price-including-tax",
+    "price-excluding-tax",
+    "special-price",
+    "old-price",
+    "minicart-price",
+    "minicart-tax-info",
+    "tax",
+    "weee",
 ]);
 
 const LINK_TARGETS = new Set(["_blank", "_self", "_parent", "_top"]);
@@ -100,6 +110,8 @@ const SAFE_PROTOCOLS = new Set(["https:", "http:", "mailto:", "tel:"]);
 const WEB_PROTOCOLS = new Set(["https:", "http:"]);
 
 const INTEGER = /^-?\d+$/;
+
+const DECIMAL = /^-?\d+(\.\d+)?$/;
 
 const asAuthored: AttributeRule = (value) => value;
 
@@ -120,6 +132,16 @@ const asIntegerWithin =
             ? integer
             : null;
     };
+
+const asDecimal: AttributeRule = (value) => {
+    const trimmed = value.trim();
+    return DECIMAL.test(trimmed) ? trimmed : null;
+};
+
+const asPlatformClasses: AttributeRule = (value) => {
+    const classes = new Set(value.split(/\s+/).filter((token) => PLATFORM_CLASSES.has(token)));
+    return classes.size > 0 ? Array.from(classes).join(" ") : null;
+};
 
 const asLinkTarget: AttributeRule = (value) => {
     const target = value.trim().toLowerCase();
@@ -145,6 +167,12 @@ const asUrl: AttributeRule = (value, context) => {
     return value;
 };
 
+const SHARED_ATTRIBUTES: Record<string, AttributeRule> = {
+    class: asPlatformClasses,
+    "data-label": asAuthored,
+    "data-price-amount": asDecimal,
+};
+
 const TAG_ATTRIBUTES: Record<string, Record<string, AttributeRule>> = {
     a: { href: asUrl, target: asLinkTarget, rel: asAuthored },
     blockquote: { cite: asUrl },
@@ -156,8 +184,8 @@ const TAG_ATTRIBUTES: Record<string, Record<string, AttributeRule>> = {
     col: { span: asIntegerWithin(1, 1000) },
 };
 
-function isGlobalAttribute(name: string): boolean {
-    return GLOBAL_ATTRIBUTES.has(name) || name.startsWith("data-");
+function ruleFor(rules: Record<string, AttributeRule>, name: string): AttributeRule | null {
+    return Object.hasOwn(rules, name) ? rules[name] : null;
 }
 
 function withIsolation(rel: string | null): string {
@@ -170,24 +198,16 @@ function withIsolation(rel: string | null): string {
     return tokens.join(" ");
 }
 
-function setIfValid(target: Element, name: string, value: string): void {
-    try {
-        target.setAttribute(name, value);
-    } catch {
-        return;
-    }
-}
-
 function copyAttributes(source: Element, target: Element, base: string, origin: string): void {
     const rules = TAG_ATTRIBUTES[target.localName] ?? {};
     const context: LinkContext = { base, origin, crossOrigin: false };
     for (const attribute of Array.from(source.attributes)) {
         const name = attribute.name.toLowerCase();
-        if (isGlobalAttribute(name)) {
-            setIfValid(target, name, attribute.value);
+        if (GLOBAL_ATTRIBUTES.has(name)) {
+            target.setAttribute(name, attribute.value);
             continue;
         }
-        const rule = rules[name];
+        const rule = ruleFor(SHARED_ATTRIBUTES, name) ?? ruleFor(rules, name);
         const value = rule ? rule(attribute.value, context) : null;
         if (value !== null) {
             target.setAttribute(name, value);

@@ -3,7 +3,16 @@
 // SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
 import { describe, it, expect } from "vitest";
-import { bool, int, list, map, num, shape, text } from "../../view/frontend/web/js/payload.ts";
+import {
+    bool,
+    int,
+    list,
+    map,
+    num,
+    shape,
+    strictShape,
+    text,
+} from "../../view/frontend/web/js/payload.ts";
 
 const NOT_DECIMAL_TEXT = [
     "",
@@ -44,6 +53,7 @@ const FACTORIES = {
     "list(int(0))": list(int(0)),
     "map(text(''))": map(text("")),
     "shape({ id: int(0) })": shape({ id: int(0) }),
+    "strictShape({ id: int(0) })": strictShape({ id: int(0) }),
 };
 
 describe("int", () => {
@@ -100,6 +110,14 @@ describe("num", () => {
             expect(decode(value)).toBe(-1);
         },
     );
+
+    it.each([
+        ["400 nines", "9".repeat(400)],
+        ["400 negative nines", "-" + "9".repeat(400)],
+        ["400 nines with decimals", "9".repeat(400) + ".5"],
+    ])("falls back for decimal text too large to be finite: %s", (_, value) => {
+        expect(decode(value)).toBe(-1);
+    });
 });
 
 describe("bool", () => {
@@ -264,6 +282,65 @@ describe("shape", () => {
         "is null for %j",
         (value) => {
             expect(agreement(value)).toBeNull();
+        },
+    );
+});
+
+describe("strictShape", () => {
+    const message = strictShape({ type: text(undefined), text: text(undefined) });
+
+    it("decodes each declared field", () => {
+        expect(message({ type: "error", text: 7 })).toEqual({ type: "error", text: "7" });
+    });
+
+    it("drops every field it does not declare", () => {
+        const decoded = message({
+            type: "error",
+            text: "Session expired",
+            html: true,
+            class: "fixed inset-0",
+            nested: { url: "https://evil.test/" },
+        });
+
+        expect(Object.keys(decoded).sort()).toEqual(["text", "type"]);
+    });
+
+    it("gives a missing field its fallback instead of a value from the prototype", () => {
+        const decoded = strictShape({ toString: text("none"), constructor: text("none") })({});
+
+        expect(decoded).toEqual({ toString: "none", constructor: "none" });
+    });
+
+    it("keeps a __proto__ key out of the result and the prototype", () => {
+        const decoded = message(
+            JSON.parse('{"__proto__": {"polluted": true}, "type": "notice", "text": "Hi"}'),
+        );
+
+        expect(Object.getPrototypeOf(decoded)).toBe(Object.prototype);
+        expect(decoded.polluted).toBeUndefined();
+        expect(decoded).toEqual({ type: "notice", text: "Hi" });
+    });
+
+    it("decodes a nested strict shape inside a list", () => {
+        const section = strictShape({ messages: list(message) });
+
+        expect(
+            section({ messages: [{ type: "error", text: "x", extra: 1 }], foreign: "y" }),
+        ).toEqual({ messages: [{ type: "error", text: "x" }] });
+    });
+
+    it("leaves the object it was given untouched", () => {
+        const raw = { type: "error", text: "x", extra: 1 };
+
+        message(raw);
+
+        expect(raw).toEqual({ type: "error", text: "x", extra: 1 });
+    });
+
+    it.each([[null], [undefined], ["{}"], [7], [[]], [[{ type: "error" }]]])(
+        "is null for %j",
+        (value) => {
+            expect(message(value)).toBeNull();
         },
     );
 });

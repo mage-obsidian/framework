@@ -16,11 +16,13 @@ const TRUE_VALUES: readonly unknown[] = [true, 1, "1", "true"];
 
 const FALSE_VALUES: readonly unknown[] = [false, 0, "0", "false", ""];
 
+const finite = (number: number): number | null => (Number.isFinite(number) ? number : null);
+
 const toNumber = (value: unknown): number | null => {
     if (typeof value === "number") {
-        return Number.isFinite(value) ? value : null;
+        return finite(value);
     }
-    return typeof value === "string" && DECIMAL_TEXT.test(value) ? Number(value) : null;
+    return typeof value === "string" && DECIMAL_TEXT.test(value) ? finite(Number(value)) : null;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -77,14 +79,18 @@ export function map<T>(item: Decoder<T>): Decoder<Record<string, NonNullable<T>>
     };
 }
 
+const decodeFields = <F extends Fields>(fields: F, value: Record<string, unknown>): Shape<F> =>
+    Object.fromEntries(
+        Object.entries(fields).map(([key, field]) => [
+            key,
+            field(Object.hasOwn(value, key) ? value[key] : undefined),
+        ]),
+    ) as Shape<F>;
+
 export function shape<F extends Fields>(fields: F): Decoder<Shape<F> | null> {
-    return (value) => {
-        if (!isRecord(value)) {
-            return null;
-        }
-        const decoded = Object.fromEntries(
-            Object.entries(fields).map(([key, field]) => [key, field(value[key])]),
-        );
-        return { ...value, ...decoded } as Shape<F>;
-    };
+    return (value) => (isRecord(value) ? { ...value, ...decodeFields(fields, value) } : null);
+}
+
+export function strictShape<F extends Fields>(fields: F): Decoder<Shape<F> | null> {
+    return (value) => (isRecord(value) ? decodeFields(fields, value) : null);
 }

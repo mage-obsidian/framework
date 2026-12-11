@@ -132,7 +132,7 @@
     </type>
     <type name="MageObsidian\ModernFrontend\Plugin\Deploy\Service\VerifyViteContentPlugin">
         <arguments>
-            <argument name="output" xsi:type="object">Symfony\Component\Console\Output\ConsoleOutput</argument>
+            <argument name="outputProvider" xsi:type="object">MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontend\Model\Deploy\ViteOutputVerifier">
@@ -147,12 +147,12 @@
     </type>
     <type name="MageObsidian\ModernFrontend\Model\Deploy\ViteBuildRunner">
         <arguments>
-            <argument name="output" xsi:type="object">Symfony\Component\Console\Output\ConsoleOutput</argument>
+            <argument name="outputProvider" xsi:type="object">MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontend\Plugin\Deploy\Service\DeployViteContentPlugin">
         <arguments>
-            <argument name="output" xsi:type="object">Symfony\Component\Console\Output\ConsoleOutput</argument>
+            <argument name="outputProvider" xsi:type="object">MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider</argument>
         </arguments>
     </type>
 
@@ -180,7 +180,7 @@
     </type>
     <type name="MageObsidian\ModernFrontend\Plugin\Deploy\Model\ModePlugin">
         <arguments>
-            <argument name="output" xsi:type="object">Symfony\Component\Console\Output\ConsoleOutput</argument>
+            <argument name="outputProvider" xsi:type="object">MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider</argument>
         </arguments>
     </type>
 

@@ -12,7 +12,6 @@ namespace MageObsidian\ModernFrontend\Model\Deploy;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\Exception\LocalizedException;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -39,7 +38,7 @@ class ViteBuildRunner
     public function __construct(
         private readonly DirectoryList $directoryList,
         private readonly ExecutableFinder $executableFinder,
-        private readonly OutputInterface $output
+        private readonly ConsoleOutputProvider $outputProvider
     ) {
     }
 
@@ -61,12 +60,13 @@ class ViteBuildRunner
             $workingDirectory
         );
         $process->setTimeout(self::resolveTimeout(getenv(self::BUILD_TIMEOUT_ENV_VAR)));
-        $process->run(function ($type, $buffer): void {
-            if ($type === Process::ERR && $this->output instanceof ConsoleOutputInterface) {
-                $this->output->getErrorOutput()->write($buffer);
+        $output = $this->outputProvider->get();
+        $process->run(static function ($type, $buffer) use ($output): void {
+            if ($type === Process::ERR && $output instanceof ConsoleOutputInterface) {
+                $output->getErrorOutput()->write($buffer);
                 return;
             }
-            $this->output->write($buffer);
+            $output->write($buffer);
         });
 
         if (!$process->isSuccessful()) {

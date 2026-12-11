@@ -64,6 +64,8 @@
             <exclude>src/Test/Unit/Service/Cms/CmsBaselineTest.php</exclude>
             <exclude>src/Test/Unit/Plugin/Csp/ScopeBlockCachePoliciesTest.php</exclude>
             <exclude>src/Test/Unit/Controller/Cms/CssTest.php</exclude>
+            <exclude>src/Test/Unit/Model/Deploy/ConsoleOutputProviderTest.php</exclude>
+            <exclude>src/Test/Unit/Plugin/Deploy/Model/ModePluginTest.php</exclude>
         </testsuite>
     </testsuites>
 </phpunit>

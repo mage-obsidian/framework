@@ -10,8 +10,9 @@ declare(strict_types=1);
 namespace MageObsidian\ModernFrontend\Plugin\Deploy\Model;
 
 use Magento\Deploy\Model\Mode;
-use MageObsidian\ModernFrontend\Service\Dev\ModeAdvisor;
 use MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider;
+use MageObsidian\ModernFrontend\Service\Dev\ModeAdvisor;
+use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Surfaces actionable MageObsidian guidance right after `deploy:mode:set`
@@ -24,9 +25,13 @@ use MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider;
  */
 class ModePlugin
 {
+    private readonly ConsoleOutputProvider $outputProvider;
+
     public function __construct(
-        private readonly ConsoleOutputProvider $outputProvider
+        private readonly ?OutputInterface $output = null,
+        ?ConsoleOutputProvider $outputProvider = null
     ) {
+        $this->outputProvider = $outputProvider ?? new ConsoleOutputProvider();
     }
 
     public function afterEnableDeveloperMode(Mode $subject, mixed $result): mixed
@@ -53,7 +58,7 @@ class ModePlugin
         if ($messages === []) {
             return;
         }
-        $output = $this->outputProvider->get();
+        $output = $this->output ?? $this->outputProvider->get();
         $output->writeln('');
         foreach ($messages as $message) {
             $output->writeln('<info>' . $message . '</info>');

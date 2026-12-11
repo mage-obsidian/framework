@@ -13,9 +13,9 @@ use PHPUnit\Framework\TestCase;
 
 class ComposerManifestTest extends TestCase
 {
-    private const string FIRST_TWIG_WITHOUT_AUTOESCAPE_ADVISORIES = '3.31.0';
+    private const string FIRST_TWIG_WITHOUT_KNOWN_ADVISORIES = '3.31.1';
 
-    public function testTwigFloorExcludesEveryReleaseWithAKnownAutoescapeBypass(): void
+    public function testTwigFloorExcludesEveryReleaseWithAKnownAdvisory(): void
     {
         $manifest = json_decode(
             (string)file_get_contents(__DIR__ . '/../../../composer.json'),
@@ -29,8 +29,8 @@ class ComposerManifestTest extends TestCase
 
         $floor = implode('.', array_pad(explode('.', substr($constraint, 1)), 3, '0'));
         $this->assertTrue(
-            version_compare($floor, self::FIRST_TWIG_WITHOUT_AUTOESCAPE_ADVISORIES, '>='),
-            sprintf('twig/twig floor %s still allows an autoescape bypass fixed in %s.', $floor, self::FIRST_TWIG_WITHOUT_AUTOESCAPE_ADVISORIES)
+            version_compare($floor, self::FIRST_TWIG_WITHOUT_KNOWN_ADVISORIES, '>='),
+            sprintf('twig/twig floor %s still allows an advisory fixed in %s.', $floor, self::FIRST_TWIG_WITHOUT_KNOWN_ADVISORIES)
         );
     }
 }

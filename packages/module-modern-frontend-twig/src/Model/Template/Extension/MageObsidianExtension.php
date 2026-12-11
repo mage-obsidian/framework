@@ -192,8 +192,7 @@ class MageObsidianExtension extends AbstractExtension
         // a second time (which would turn `&` into `&amp;amp;` and break URLs).
         $safe = ['is_safe' => ['html']];
 
-        // preserves_safety stops Twig re-escaping the block the filter captured.
-        $markup = ['is_safe' => ['html'], 'preserves_safety' => ['html']];
+        $markup = ['is_safe' => ['html'], 'pre_escape' => 'html'];
 
         return [
             new TwigFilter('escape_url', fn($value): string => $this->escaper->escapeUrl((string)$value), $safe),

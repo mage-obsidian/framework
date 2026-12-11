@@ -100,6 +100,14 @@ describe("num", () => {
             expect(decode(value)).toBe(-1);
         },
     );
+
+    it.each([
+        ["400 nines", "9".repeat(400)],
+        ["400 negative nines", "-" + "9".repeat(400)],
+        ["400 nines with decimals", "9".repeat(400) + ".5"],
+    ])("falls back for decimal text too large to be finite: %s", (_, value) => {
+        expect(decode(value)).toBe(-1);
+    });
 });
 
 describe("bool", () => {

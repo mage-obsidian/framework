@@ -266,6 +266,16 @@ describe("sanitizeHtml: attributes", () => {
         );
     });
 
+    it.each(["constructor", "__proto__", "tostring", "valueof", "hasownproperty"])(
+        "drops the %s attribute instead of reading it from the prototype",
+        (attribute) => {
+            const element = firstElement(`<b ${attribute}="x">bold</b>`);
+
+            expect(element.getAttributeNames()).toEqual([]);
+            expect(element.textContent).toBe("bold");
+        },
+    );
+
     it("drops link attributes on an element that is not a link", () => {
         expect(
             firstElement('<span href="/x" target="_blank" rel="x">s</span>').getAttributeNames(),

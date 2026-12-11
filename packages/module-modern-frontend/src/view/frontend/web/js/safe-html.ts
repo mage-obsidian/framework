@@ -184,6 +184,10 @@ const TAG_ATTRIBUTES: Record<string, Record<string, AttributeRule>> = {
     col: { span: asIntegerWithin(1, 1000) },
 };
 
+function ruleFor(rules: Record<string, AttributeRule>, name: string): AttributeRule | null {
+    return Object.hasOwn(rules, name) ? rules[name] : null;
+}
+
 function withIsolation(rel: string | null): string {
     const tokens = (rel ?? "").split(/\s+/).filter(Boolean);
     for (const token of ["noopener", "noreferrer"]) {
@@ -203,7 +207,7 @@ function copyAttributes(source: Element, target: Element, base: string, origin: 
             target.setAttribute(name, attribute.value);
             continue;
         }
-        const rule = SHARED_ATTRIBUTES[name] ?? rules[name];
+        const rule = ruleFor(SHARED_ATTRIBUTES, name) ?? ruleFor(rules, name);
         const value = rule ? rule(attribute.value, context) : null;
         if (value !== null) {
             target.setAttribute(name, value);

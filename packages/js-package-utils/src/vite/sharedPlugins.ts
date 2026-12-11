@@ -7,6 +7,7 @@ import inheritAssetsModuleResolver from "./inheritAssetsModuleResolver.ts";
 import defaultNodeResolve from "./defaultNodeResolver.ts";
 import unresolvedModuleGuard from "./unresolvedModuleGuard.ts";
 import islandComponentsPlugin from "./islandComponentsPlugin.ts";
+import interceptorsPlugin from "./interceptorsPlugin.ts";
 import preCompileMagentoFiles from "../core/preCompileMagentoFiles.ts";
 import configResolver from "../core/configResolver.ts";
 
@@ -22,6 +23,7 @@ import configResolver from "../core/configResolver.ts";
  */
 export function getResolverPlugins(options = {}) {
     return [
+        interceptorsPlugin(options),
         inheritModuleResolver(),
         inheritAssetsModuleResolver(),
         islandComponentsPlugin(options),

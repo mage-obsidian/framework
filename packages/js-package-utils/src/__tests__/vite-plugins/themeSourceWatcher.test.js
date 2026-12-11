@@ -7,7 +7,7 @@ import { vi } from "vitest";
 const THEME = "Vendor/theme-a";
 
 function fakeServer() {
-    const listeners = { add: [], unlink: [] };
+    const listeners = { add: [], unlink: [], change: [] };
     return {
         added: [],
         listeners,
@@ -36,6 +36,8 @@ describe("theme-source-watcher", () => {
         mocks = {
             invalidateTheme: vi.fn(),
             invalidateInterceptors: vi.fn(),
+            invalidateThemeConfig: vi.fn(),
+            precompileCss: vi.fn().mockResolvedValue(undefined),
             precompileJs: vi.fn().mockResolvedValue(undefined),
             precompileJsconfig: vi.fn().mockResolvedValue(undefined),
             precompileTsconfig: vi.fn().mockResolvedValue(undefined),
@@ -45,6 +47,7 @@ describe("theme-source-watcher", () => {
             default: {
                 getModulesConfigArray: () => [["Vendor_Module", { src: "/modules/vendor" }]],
                 getMagentoConfig: () => ({
+                    THEME_CONFIG_FILE: "theme.config.js",
                     themes: {
                         [THEME]: { src: "/themes/a", parent: "Vendor/theme-base" },
                         "Vendor/theme-base": { src: "/themes/base" },
@@ -58,7 +61,11 @@ describe("theme-source-watcher", () => {
         vi.doMock("#core/generateInterceptors.ts", () => ({
             default: { invalidateTheme: mocks.invalidateInterceptors },
         }));
+        vi.doMock("#core/themeResolverSync.ts", () => ({
+            default: { invalidateTheme: mocks.invalidateThemeConfig },
+        }));
         vi.doMock("#core/preCompileFiles.ts", () => ({
+            precompileCss: mocks.precompileCss,
             precompileJs: mocks.precompileJs,
             precompileJsconfig: mocks.precompileJsconfig,
             precompileTsconfig: mocks.precompileTsconfig,
@@ -90,18 +97,20 @@ describe("theme-source-watcher", () => {
         expect(server.added).toEqual(expect.arrayContaining(["/themes/a", "/themes/base"]));
     });
 
-    test("ignores files that cannot change what an import resolves to", async () => {
+    test("ignores generated and precompiled files", async () => {
         const { server } = await boot();
 
-        server.emit("add", "/themes/a/Vendor_Module/web/css/theme.source.css");
         server.emit("add", "/themes/a/web/generated/js/built.js");
+        server.emit("add", "/themes/a/web/generated/css/built.css");
         server.emit("add", "/themes/a/.precompiled/Vendor_theme-a/x.js");
+        server.emit("add", "/themes/a/.precompiled/Vendor_theme-a/precompiled.css");
         await vi.runAllTimersAsync();
 
         expect(mocks.precompileJs).not.toHaveBeenCalled();
+        expect(mocks.precompileCss).not.toHaveBeenCalled();
     });
 
-    test("drops the interceptor caches alongside the module ones", async () => {
+    test("regenerates css alongside js when a js or vue source changes", async () => {
         const { server } = await boot();
 
         server.emit("add", "/modules/vendor/web/js/new-component.ts");
@@ -109,7 +118,30 @@ describe("theme-source-watcher", () => {
 
         expect(mocks.invalidateTheme).toHaveBeenCalledWith(THEME);
         expect(mocks.invalidateInterceptors).toHaveBeenCalledWith(THEME);
+        expect(mocks.invalidateThemeConfig).toHaveBeenCalledWith(THEME);
         expect(mocks.precompileJs).toHaveBeenCalledWith(THEME);
+        expect(mocks.precompileCss).toHaveBeenCalledWith(THEME);
+    });
+
+    test("regenerates css without rerunning js precompile when a stylesheet is added or removed", async () => {
+        const { server } = await boot();
+
+        server.emit("add", "/themes/a/Vendor_Module/web/css/module.extend.css");
+        await vi.runAllTimersAsync();
+
+        expect(mocks.precompileCss).toHaveBeenCalledWith(THEME);
+        expect(mocks.precompileJs).not.toHaveBeenCalled();
+    });
+
+    test("invalidates theme config and regenerates css when theme.config.js changes", async () => {
+        const { server } = await boot();
+
+        server.emit("change", "/themes/a/web/theme.config.js");
+        await vi.runAllTimersAsync();
+
+        expect(mocks.invalidateThemeConfig).toHaveBeenCalledWith(THEME);
+        expect(mocks.precompileCss).toHaveBeenCalledWith(THEME);
+        expect(mocks.precompileJs).not.toHaveBeenCalled();
     });
 
     test("collapses a burst of events into one regeneration", async () => {
@@ -121,5 +153,6 @@ describe("theme-source-watcher", () => {
         await vi.runAllTimersAsync();
 
         expect(mocks.precompileJs).toHaveBeenCalledTimes(1);
+        expect(mocks.precompileCss).toHaveBeenCalledTimes(1);
     });
 });

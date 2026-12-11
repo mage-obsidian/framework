@@ -18,15 +18,49 @@ interface MiddlewareServer {
     };
 }
 
+export function matchComponentKey(url: string, keys: string[]): string | undefined {
+    const pathname = url.split(/[?#]/, 1)[0];
+    if (
+        !pathname ||
+        pathname.startsWith("/@fs/") ||
+        pathname.startsWith("/@vite/") ||
+        pathname.startsWith("/@id/")
+    ) {
+        return undefined;
+    }
+
+    const withoutExt = pathname.replace(/\.[^./]+$/, "");
+    let bestMatch: string | undefined;
+
+    for (const key of keys) {
+        const suffix = `/${key}`;
+        const matched =
+            pathname === key ||
+            pathname.endsWith(suffix) ||
+            withoutExt === key ||
+            withoutExt.endsWith(suffix);
+
+        if (matched && (!bestMatch || key.length > bestMatch.length)) {
+            bestMatch = key;
+        }
+    }
+
+    return bestMatch;
+}
+
 export default () => {
     return {
         name: "handle-magento-routes-middleware",
         configureServer(server: MiddlewareServer) {
             server.middlewares.use((req, res, next) => {
-                const url = req.url ?? "";
+                const url = req.url;
+                if (!url) {
+                    next();
+                    return;
+                }
 
                 const components = moduleResolver.getAllJsVueFilesWithInheritanceCached();
-                const matchedKey = Object.keys(components).find((key) => url.includes(key));
+                const matchedKey = matchComponentKey(url, Object.keys(components));
 
                 if (matchedKey) {
                     const filePath = components[matchedKey];
@@ -51,7 +85,9 @@ export default () => {
                     } else {
                         suffix = "/@fs";
                     }
-                    req.url = `${suffix}${filePath}`;
+                    const queryIndex = url.indexOf("?");
+                    const query = queryIndex === -1 ? "" : url.slice(queryIndex);
+                    req.url = `${suffix}${filePath}${query}`;
                     next();
                 } else {
                     next();

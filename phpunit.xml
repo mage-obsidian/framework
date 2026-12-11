@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
-         bootstrap="vendor/autoload.php"
+         bootstrap="tools/phpunit-bootstrap.php"
          colors="true"
          cacheDirectory=".phpunit.cache"
          failOnWarning="true"
@@ -9,6 +9,15 @@
     <testsuites>
         <testsuite name="Monorepo tooling">
             <directory>tools/tests</directory>
+        </testsuite>
+        <testsuite name="MageObsidian ModernFrontend">
+            <directory>packages/module-modern-frontend/src/Test/Unit</directory>
+        </testsuite>
+        <testsuite name="MageObsidian ModernFrontendTwig">
+            <directory>packages/module-modern-frontend-twig/src/Test/Unit</directory>
+        </testsuite>
+        <testsuite name="MageObsidian ModernFrontendCli">
+            <directory>packages/module-modern-frontend-cli/src/Test/Unit</directory>
         </testsuite>
     </testsuites>
 </phpunit>

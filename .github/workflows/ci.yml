@@ -17,10 +17,11 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.3'
+          extensions: bcmath, ctype, dom, gd, intl, json, libxml, mbstring, sockets, sodium, tokenizer, xml, xmlwriter, xsl
           coverage: none
       - run: composer install --no-interaction --no-progress
       - run: vendor/bin/monorepo-builder validate
-      - run: vendor/bin/phpunit
+      - run: vendor/bin/phpunit --testsuite "Monorepo tooling"
       - run: bin/precommit-config --check
       - name: Package manifests are valid
         run: for manifest in packages/*/composer.json; do composer validate --no-check-publish --no-check-lock "$manifest"; done
@@ -30,31 +31,41 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5']
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: ${{ matrix.php }}
-          tools: phpunit:10.5
-          extensions: ctype, dom, json, libxml, mbstring, tokenizer, xml, xmlwriter
+          extensions: bcmath, ctype, dom, gd, intl, json, libxml, mbstring, sockets, sodium, tokenizer, xml, xmlwriter, xsl
           coverage: none
+      - run: composer install --no-interaction --no-progress
       - name: Lint PHP sources
         run: find packages/*/src -name '*.php' -print0 | xargs -0 -n1 -P4 php -l
       - name: Contract JSON schema parses
         run: php -r '$s = json_decode(file_get_contents("packages/module-modern-frontend/src/etc/mage_obsidian_frontend_contract.schema.json")); if ($s === null) { fwrite(STDERR, "schema is not valid JSON\n"); exit(1); }'
-      - name: Standalone unit suites
-        run: |
-          for config in packages/*/phpunit.ci.xml; do
-            (cd "$(dirname "$config")" && phpunit -c phpunit.ci.xml)
-          done
+      - name: Unit suites
+        run: vendor/bin/phpunit
+
+  phpstan:
+    name: PHP static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.3'
+          extensions: bcmath, ctype, dom, gd, intl, json, libxml, mbstring, sockets, sodium, tokenizer, xml, xmlwriter, xsl
+          coverage: none
+      - run: composer install --no-interaction --no-progress
+      - run: vendor/bin/phpstan analyse --no-progress
 
   engine:
     name: Engine (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node: ['20', '22']
+        node: ['20', '22', '24']
     defaults:
       run:
         working-directory: packages/js-package-utils
@@ -97,7 +108,7 @@ jobs:
           node-version: '22'
       - run: npm ci
         working-directory: packages/js-package-utils
-      - run: pnpm install --frozen-lockfile && pnpm exec vitest run
+      - run: pnpm install --frozen-lockfile && pnpm run typecheck && pnpm run test
         working-directory: packages/module-modern-frontend
 
   vite-harness:

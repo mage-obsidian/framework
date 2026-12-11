@@ -1,0 +1,235 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Call to an undefined method Magento\\Store\\Api\\Data\\StoreInterface\:\:getBaseUrl\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend-cli/src/Console/Command/CriticalCssCommand.php
+
+		-
+			message: '#^Call to an undefined method Symfony\\Component\\Console\\Helper\\HelperInterface\:\:ask\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend-cli/src/Console/Command/FrontendDevCommand.php
+
+		-
+			message: '#^Parameter \#2 \$value of method Magento\\Framework\\App\\Config\\Storage\\WriterInterface\:\:save\(\) expects string, bool given\.$#'
+			identifier: argument.type
+			count: 1
+			path: packages/module-modern-frontend-cli/src/Console/Command/FrontendHmrCommand.php
+
+		-
+			message: '#^Instanceof between Twig\\Extension\\ExtensionInterface and Twig\\Extension\\ExtensionInterface will always evaluate to true\.$#'
+			identifier: instanceof.alwaysTrue
+			count: 1
+			path: packages/module-modern-frontend-twig/src/Model/Template/EnvironmentFactory.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Store\\Api\\Data\\StoreInterface\:\:getBaseUrl\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend-twig/src/Model/Template/Extension/FormatExtension.php
+
+		-
+			message: '#^Instanceof between Magento\\Framework\\View\\Design\\ThemeInterface and Magento\\Framework\\View\\Design\\ThemeInterface will always evaluate to true\.$#'
+			identifier: instanceof.alwaysTrue
+			count: 1
+			path: packages/module-modern-frontend-twig/src/Model/Template/TemplateHierarchy.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Framework\\Data\\Tree\\Node\:\:getClass\(\)\.$#'
+			identifier: method.notFound
+			count: 2
+			path: packages/module-modern-frontend/src/Block/Html/Topmenu.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Framework\\Data\\Tree\\Node\:\:getIsCategory\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend/src/Block/Html/Topmenu.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Framework\\Data\\Tree\\Node\:\:getIsFirst\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend/src/Block/Html/Topmenu.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Framework\\Data\\Tree\\Node\:\:getIsLast\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend/src/Block/Html/Topmenu.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Framework\\Data\\Tree\\Node\:\:getLevel\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: packages/module-modern-frontend/src/Block/Html/Topmenu.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Framework\\Data\\Tree\\Node\:\:getPositionClass\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend/src/Block/Html/Topmenu.php
+
+		-
+			message: '#^Negated boolean expression is always false\.$#'
+			identifier: booleanNot.alwaysFalse
+			count: 1
+			path: packages/module-modern-frontend/src/Block/Template.php
+
+		-
+			message: '#^PHPDoc tag @SuppressWarnings has invalid value \(\(PHPMD\.UnusedFormalParameter\)\)\: Unexpected token "\.UnusedFormalParameter\)", expected ''\)'' at offset 254 on line 11$#'
+			identifier: phpDoc.parseError
+			count: 1
+			path: packages/module-modern-frontend/src/Framework/View/Asset/PreProcessor/PoolPlugin.php
+
+		-
+			message: '#^Call to function is_string\(\) with string will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: packages/module-modern-frontend/src/Model/Cms/IslandDirective.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between string and false will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: packages/module-modern-frontend/src/Model/Csp/ScopedBlockCache.php
+
+		-
+			message: '#^Offset ''srcset'' on array\{srcset\: string, type\?\: string, media\?\: string, sizes\?\: string\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: packages/module-modern-frontend/src/Model/Image/ImageRenderer.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Catalog\\Api\\Data\\ProductInterface\:\:getData\(\)\.$#'
+			identifier: method.notFound
+			count: 4
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Call to an undefined method Magento\\Store\\Api\\Data\\StoreInterface\:\:getBaseUrl\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Call to function is_array\(\) with array will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Call to function method_exists\(\) with Magento\\Catalog\\Model\\Category and ''getData'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Call to function method_exists\(\) with Magento\\Catalog\\Model\\Category and ''getUrl'' will always evaluate to true\.$#'
+			identifier: function.alreadyNarrowedType
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^PHPDoc tag @return with type array\<int, float\|null\> is incompatible with native type int\|null\.$#'
+			identifier: return.phpDocType
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Parameter \#1 \$product of method Magento\\Catalog\\Helper\\Image\:\:init\(\) expects Magento\\Catalog\\Model\\Product, Magento\\Catalog\\Api\\Data\\ProductInterface given\.$#'
+			identifier: argument.type
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Parameter \#1 \$store of method MageObsidian\\ModernFrontend\\Model\\SchemaOrg\\CurrentPageSchemaProvider\:\:extractOrganizationData\(\) expects Magento\\Store\\Model\\Store, Magento\\Store\\Api\\Data\\StoreInterface given\.$#'
+			identifier: argument.type
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Parameter \#1 \$store of method MageObsidian\\ModernFrontend\\Model\\SchemaOrg\\CurrentPageSchemaProvider\:\:resolveSiteName\(\) expects Magento\\Store\\Model\\Store, Magento\\Store\\Api\\Data\\StoreInterface given\.$#'
+			identifier: argument.type
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Parameter \#2 \$store of method MageObsidian\\ModernFrontend\\Model\\SchemaOrg\\CurrentPageSchemaProvider\:\:extractProductData\(\) expects Magento\\Store\\Model\\Store, Magento\\Store\\Api\\Data\\StoreInterface given\.$#'
+			identifier: argument.type
+			count: 1
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between Magento\\Framework\\Pricing\\Amount\\AmountInterface and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 2
+			path: packages/module-modern-frontend/src/Model/SchemaOrg/CurrentPageSchemaProvider.php
+
+		-
+			message: '#^Expression on left side of \?\? is not nullable\.$#'
+			identifier: nullCoalesce.expr
+			count: 3
+			path: packages/module-modern-frontend/src/Plugin/Deploy/Package/PackageFilePlugin.php
+
+		-
+			message: '#^PHPDoc tag @SuppressWarnings has invalid value \(\(PHPMD\.UnusedFormalParameter\)\)\: Unexpected token "\.UnusedFormalParameter\)", expected ''\)'' at offset 288 on line 13$#'
+			identifier: phpDoc.parseError
+			count: 1
+			path: packages/module-modern-frontend/src/Plugin/Deploy/Service/DeployRequireJsConfigPlugin.php
+
+		-
+			message: '#^PHPDoc tag @SuppressWarnings has invalid value \(\(PHPMD\.UnusedFormalParameter\)\)\: Unexpected token "\.UnusedFormalParameter\)", expected ''\)'' at offset 68 on line 3$#'
+			identifier: phpDoc.parseError
+			count: 1
+			path: packages/module-modern-frontend/src/Plugin/Deploy/Service/DeployViteContentPlugin.php
+
+		-
+			message: '#^PHPDoc tag @SuppressWarnings has invalid value \(\(PHPMD\.UnusedFormalParameter\)\)\: Unexpected token "\.UnusedFormalParameter\)", expected ''\)'' at offset 155 on line 6$#'
+			identifier: phpDoc.parseError
+			count: 1
+			path: packages/module-modern-frontend/src/Plugin/Deploy/Service/VerifyViteContentPlugin.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between non\-empty\-string and '''' will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: packages/module-modern-frontend/src/Plugin/View/Page/Config/NonBlockingIncludes.php
+
+		-
+			message: '#^Parameter \#1 \$array \(list\<string\>\) of array_values is already a list, call has no effect\.$#'
+			identifier: arrayValues.list
+			count: 1
+			path: packages/module-modern-frontend/src/Service/Cms/ClassCandidates.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between Magento\\Framework\\View\\Design\\ThemeInterface and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: packages/module-modern-frontend/src/Service/Cms/DeltaStylesheet.php
+
+		-
+			message: '#^Offset ''added'' on array\{added\: array\<string\>, removed\: array\<string\>, changed\: array\<string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: packages/module-modern-frontend/src/Service/Contract/ContractDiff.php
+
+		-
+			message: '#^Offset ''changed'' on array\{added\: array\<string\>, removed\: array\<string\>, changed\: array\<string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: packages/module-modern-frontend/src/Service/Contract/ContractDiff.php
+
+		-
+			message: '#^Offset ''removed'' on array\{added\: array\<string\>, removed\: array\<string\>, changed\: array\<string\>\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 2
+			path: packages/module-modern-frontend/src/Service/Contract/ContractDiff.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between non\-empty\-string and null will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: packages/module-modern-frontend/src/Service/I18n/CsvDictionary.php

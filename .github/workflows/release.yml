@@ -16,6 +16,7 @@ jobs:
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.3'
+          extensions: bcmath, ctype, dom, gd, intl, json, libxml, mbstring, sockets, sodium, tokenizer, xml, xmlwriter, xsl
           coverage: none
       - run: composer install --no-interaction --no-progress
       - run: bin/release-guard "${{ github.ref_name }}"

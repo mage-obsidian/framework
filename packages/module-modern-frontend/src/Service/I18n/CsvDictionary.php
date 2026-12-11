@@ -76,7 +76,7 @@ class CsvDictionary
      */
     public function render(array $dictionary): string
     {
-        ksort($dictionary);
+        ksort($dictionary, SORT_STRING);
         $lines = [];
         foreach ($dictionary as $phrase => $translation) {
             $lines[] = $this->quote((string)$phrase) . ',' . $this->quote((string)$translation);

@@ -89,6 +89,22 @@ class CsvDictionaryTest extends TestCase
         );
     }
 
+    public function testRenderOrdersPhrasesByTheirBytes(): void
+    {
+        $rendered = $this->csv->render([
+            'checkout' => 'checkout',
+            'Checkout request failed (%1)' => 'Checkout request failed (%1)',
+            '9' => '9',
+            'Checkout' => 'Checkout',
+            '10' => '10',
+        ]);
+
+        $this->assertSame(
+            ['10', '9', 'Checkout', 'Checkout request failed (%1)', 'checkout'],
+            array_map('strval', array_keys($this->csv->parse($rendered)))
+        );
+    }
+
     public function testAPublishedDictionaryWithAMultilinePhraseRendersBackUnchanged(): void
     {
         $published = '"Appearance","Apariencia"' . "\n"

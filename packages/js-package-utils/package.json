@@ -43,6 +43,9 @@
     "author": "Jeanmarcos Juarez",
     "license": "MIT",
     "type": "module",
+    "engines": {
+        "node": ">=20.19.0"
+    },
     "bin": {
         "mage-obsidian:build-themes": "./dist/cli/buildThemes.js",
         "mage-obsidian:island-ssr": "./dist/cli/islandSsr.js"

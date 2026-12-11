@@ -111,8 +111,13 @@ class FrontendHmrCommand extends Command
         $status = (bool)$this->scopeConfig->getValue(ConfigProvider::HMR_ENABLED);
         $statusText = $status ? 'enabled' : 'disabled';
         $io->info('Hot Module Replacement (HMR) is currently ' . $statusText . '.');
-        if ($status && $this->state->getMode() === State::MODE_PRODUCTION) {
-            $io->warning('Hot Module Replacement (HMR) is enabled but will be ignored because the system is in production mode.');
+        $mode = $this->state->getMode();
+        if ($status && $mode !== State::MODE_DEVELOPER) {
+            $io->warning(sprintf(
+                'Hot Module Replacement (HMR) is enabled but will be ignored because the system is in %s mode; '
+                . 'it only runs in developer mode.',
+                $mode
+            ));
         }
     }
 

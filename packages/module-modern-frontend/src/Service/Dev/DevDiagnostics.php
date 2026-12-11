@@ -318,8 +318,8 @@ class DevDiagnostics
 
     public function evaluateHmr(string $mode, bool $hmrEnabled): CheckResult
     {
-        if ($mode === 'production') {
-            return CheckResult::ok('HMR', 'Disabled in production (forced).');
+        if ($mode !== ModeAdvisor::MODE_DEVELOPER) {
+            return CheckResult::ok('HMR', sprintf('Disabled in %s mode (forced; HMR only runs in developer mode).', $mode));
         }
         if (!$hmrEnabled) {
             return CheckResult::warn(

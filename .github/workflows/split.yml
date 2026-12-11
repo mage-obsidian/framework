@@ -4,11 +4,15 @@ on:
   push:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   split:
     name: Split ${{ matrix.package }}
     if: ${{ !startsWith(github.event.head_commit.message, 'chore(release):') }}
     runs-on: ubuntu-latest
+    environment: release
     concurrency:
       group: split-${{ matrix.package }}
       cancel-in-progress: false
@@ -22,8 +26,8 @@ jobs:
           - component-modern-frontend
           - js-package-utils
     steps:
-      - uses: actions/checkout@v4
-      - uses: danharrin/monorepo-split-github-action@v2.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: danharrin/monorepo-split-github-action@19b2e0cbe3fe3de17309fd0fe95d4e05454f3ab3
         env:
           GITHUB_TOKEN: ${{ secrets.SPLIT_TOKEN }}
         with:

@@ -1,0 +1,26 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: composer
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/js-package-utils
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/module-modern-frontend
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: npm
+    directory: /packages/component-modern-frontend/vite
+    schedule:
+      interval: weekly

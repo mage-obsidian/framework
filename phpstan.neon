@@ -1,0 +1,13 @@
+includes:
+    - phpstan-baseline.neon
+
+parameters:
+    phpVersion: 80300
+    level: 5
+    paths:
+        - packages/module-modern-frontend/src
+        - packages/module-modern-frontend-cli/src
+        - packages/module-modern-frontend-twig/src
+        - tools/src
+    excludePaths:
+        - packages/*/src/Test

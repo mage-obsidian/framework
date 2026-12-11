@@ -4,15 +4,19 @@ on:
   push:
     tags: ['*']
 
+permissions:
+  contents: read
+
 jobs:
   guard:
     name: Release guard
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
           php-version: '8.3'
+          extensions: bcmath, ctype, dom, gd, intl, json, libxml, mbstring, sockets, sodium, tokenizer, xml, xmlwriter, xsl
           coverage: none
       - run: composer install --no-interaction --no-progress
       - run: bin/release-guard "${{ github.ref_name }}"
@@ -21,6 +25,7 @@ jobs:
     name: Tag ${{ matrix.package }}
     needs: [guard, npm]
     runs-on: ubuntu-latest
+    environment: release
     concurrency:
       group: split-${{ matrix.package }}
       cancel-in-progress: false
@@ -34,8 +39,8 @@ jobs:
           - component-modern-frontend
           - js-package-utils
     steps:
-      - uses: actions/checkout@v4
-      - uses: danharrin/monorepo-split-github-action@v2.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: danharrin/monorepo-split-github-action@19b2e0cbe3fe3de17309fd0fe95d4e05454f3ab3
         env:
           GITHUB_TOKEN: ${{ secrets.SPLIT_TOKEN }}
         with:
@@ -51,6 +56,7 @@ jobs:
     name: Publish mage-obsidian to npm
     needs: guard
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       id-token: write
       contents: read
@@ -58,12 +64,12 @@ jobs:
       run:
         working-directory: packages/js-package-utils
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
         with:
           version: 11
           run_install: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: pnpm
@@ -81,6 +87,7 @@ jobs:
     name: GitHub Release
     needs: [split, npm]
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:

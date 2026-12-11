@@ -179,10 +179,18 @@ export function readCookie(cookieString: string | null | undefined, name: string
             continue;
         }
         if (pair.slice(0, index).trim() === name) {
-            return decodeURIComponent(pair.slice(index + 1).trim());
+            return decodeCookieValue(pair.slice(index + 1).trim());
         }
     }
     return "";
+}
+
+function decodeCookieValue(raw: string): string {
+    try {
+        return decodeURIComponent(raw);
+    } catch {
+        return raw;
+    }
 }
 
 /**

@@ -150,6 +150,16 @@ describe("readCookie", () => {
         expect(readCookie("a=1; b=%20x%20", "b")).toBe(" x ");
     });
 
+    it("hands back the raw value instead of throwing when a cookie holds a malformed escape", () => {
+        expect(
+            readCookie("private_content_version=v%E0%A4%A; b=2", "private_content_version"),
+        ).toBe("v%E0%A4%A");
+        expect(
+            readCookie("tracker=100%; private_content_version=v1", "private_content_version"),
+        ).toBe("v1");
+        expect(readCookie("tracker=100%", "tracker")).toBe("100%");
+    });
+
     it("returns empty string when absent or input is missing", () => {
         expect(readCookie("a=1", "missing")).toBe("");
         expect(readCookie("", "a")).toBe("");

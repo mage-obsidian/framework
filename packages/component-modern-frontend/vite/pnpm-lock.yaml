@@ -48,8 +48,8 @@ importers:
         specifier: ^3.6.0
         version: 3.6.0(esbuild@0.28.1)
       mage-obsidian:
-        specifier: ^4.2.0
-        version: 4.2.0
+        specifier: ^4.3.0
+        version: 4.3.0
       pinia:
         specifier: ^3.0.4
         version: 3.0.4(typescript@5.9.3)(vue@3.5.43(typescript@5.9.3))
@@ -915,8 +915,8 @@ packages:
     resolution: {integrity: sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==}
     engines: {node: '>= 12.0.0'}
 
-  mage-obsidian@4.2.0:
-    resolution: {integrity: sha512-tWvQ+Cw90ZNMa6QqxwIef/EFATGg1Ys06ZAQXVwm7f44xIdQrdy6d9/17kkuBBh+i2vNjaWd0rlK1o4TjYoVtw==}
+  mage-obsidian@4.3.0:
+    resolution: {integrity: sha512-9qJNoeul8uJxH/GTI10tPOfhmdOUFDeXF+HfGFauNUMs9usPCFSMdxFlFvngbl2ESVdIirkydFxel/gYUDBUyg==}
     hasBin: true
 
   magic-string@0.30.21:
@@ -1807,7 +1807,7 @@ snapshots:
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
 
-  mage-obsidian@4.2.0:
+  mage-obsidian@4.3.0:
     dependencies:
       beasties: 0.4.2
       chalk: 5.6.2

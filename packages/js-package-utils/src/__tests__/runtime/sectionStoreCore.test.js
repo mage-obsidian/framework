@@ -18,6 +18,12 @@ import {
     readScopedSections,
     sectionScope,
     writeScopedSections,
+    sectionSessionEnded,
+    stampSectionSession,
+    extendSectionSession,
+    clearSectionStorage,
+    partitionSections,
+    createSessionMarker,
 } from "../../runtime/sectionStoreCore.ts";
 
 describe("parseSectionStorage", () => {
@@ -150,6 +156,16 @@ describe("readCookie", () => {
         expect(readCookie("a=1; b=%20x%20", "b")).toBe(" x ");
     });
 
+    it("hands back the raw value instead of throwing when a cookie holds a malformed escape", () => {
+        expect(
+            readCookie("private_content_version=v%E0%A4%A; b=2", "private_content_version"),
+        ).toBe("v%E0%A4%A");
+        expect(
+            readCookie("tracker=100%; private_content_version=v1", "private_content_version"),
+        ).toBe("v1");
+        expect(readCookie("tracker=100%", "tracker")).toBe("100%");
+    });
+
     it("returns empty string when absent or input is missing", () => {
         expect(readCookie("a=1", "missing")).toBe("");
         expect(readCookie("", "a")).toBe("");
@@ -242,6 +258,8 @@ describe("readSectionRuntimeConfig", () => {
         ).toEqual({
             lifetimeSeconds: 3600,
             expirableSections: ["cart"],
+            sessionLifetimeSeconds: 0,
+            sessionSections: [],
         });
     });
 
@@ -250,24 +268,48 @@ describe("readSectionRuntimeConfig", () => {
         expect(readSectionRuntimeConfig(scope)).toEqual({
             lifetimeSeconds: 3600,
             expirableSections: ["cart"],
+            sessionLifetimeSeconds: 0,
+            sessionSections: [],
         });
     });
 
+    it("reads the session lifetime and the sections kept to the tab", () => {
+        const config = readSectionRuntimeConfig({
+            __MAGE_OBSIDIAN_SECTIONS__: {
+                sessionLifetime: 3600,
+                sessionOnly: ["obsidian-checkout", 4],
+            },
+        });
+
+        expect(config.sessionLifetimeSeconds).toBe(3600);
+        expect(config.sessionSections).toEqual(["obsidian-checkout"]);
+    });
+
     it("falls back to a disabled config (lifetime 0, no sections) when the global is absent", () => {
-        expect(readSectionRuntimeConfig({})).toEqual({ lifetimeSeconds: 0, expirableSections: [] });
-        expect(readSectionRuntimeConfig(undefined)).toEqual({
+        const disabled = {
             lifetimeSeconds: 0,
             expirableSections: [],
-        });
+            sessionLifetimeSeconds: 0,
+            sessionSections: [],
+        };
+        expect(readSectionRuntimeConfig({})).toEqual(disabled);
+        expect(readSectionRuntimeConfig(undefined)).toEqual(disabled);
     });
 
     it("coerces a non-positive or non-numeric lifetime to 0 and keeps only string section names", () => {
         const scope = {
-            __MAGE_OBSIDIAN_SECTIONS__: { lifetime: "x", expirable: ["cart", 5, null] },
+            __MAGE_OBSIDIAN_SECTIONS__: {
+                lifetime: "x",
+                expirable: ["cart", 5, null],
+                sessionLifetime: -5,
+                sessionOnly: "obsidian-checkout",
+            },
         };
         expect(readSectionRuntimeConfig(scope)).toEqual({
             lifetimeSeconds: 0,
             expirableSections: ["cart"],
+            sessionLifetimeSeconds: 0,
+            sessionSections: [],
         });
     });
 });
@@ -563,5 +605,240 @@ describe("sections kept per website, view and currency", () => {
         );
 
         expect(store.data.website).toBe("1|1|EUR");
+    });
+});
+
+const memoryStorage = (initial = {}) => {
+    const data = { ...initial };
+    return {
+        data,
+        getItem: (key) => (key in data ? data[key] : null),
+        setItem: (key, value) => {
+            data[key] = String(value);
+        },
+        removeItem: (key) => {
+            delete data[key];
+        },
+    };
+};
+
+describe("private sections bound to the session", () => {
+    const KEYS = {
+        sections: "sections",
+        version: "version",
+        website: "website",
+        session: "session",
+        expires: "expires",
+    };
+    const NOW = 10_000;
+    const policy = (overrides = {}) => ({
+        cookies: "mage-cache-sessid=m1; private_content_version=v1",
+        sessionCookie: "mage-cache-sessid",
+        versionCookie: "private_content_version",
+        lifetimeSeconds: 3600,
+        nowSeconds: NOW,
+        ...overrides,
+    });
+    const live = (overrides = {}) =>
+        memoryStorage({
+            sections: JSON.stringify({ customer: { email: "a@example.com" } }),
+            version: "v1",
+            website: "1",
+            session: "m1",
+            expires: String(NOW + 60),
+            ...overrides,
+        });
+
+    it("keeps the sections of the session that cached them while it is still alive", () => {
+        expect(sectionSessionEnded(live(), KEYS, policy())).toBe(false);
+    });
+
+    it("ends once the session cookie lifetime has run out since the last server contact", () => {
+        expect(sectionSessionEnded(live({ expires: String(NOW) }), KEYS, policy())).toBe(true);
+        expect(sectionSessionEnded(live({ expires: String(NOW - 1) }), KEYS, policy())).toBe(true);
+    });
+
+    it("ends when no deadline was recorded, so a snapshot from before this rule is not trusted", () => {
+        const store = live();
+        delete store.data.expires;
+
+        expect(sectionSessionEnded(store, KEYS, policy())).toBe(true);
+    });
+
+    it("does not age out by time when the session cookie lasts until the browser closes", () => {
+        const store = live({ expires: String(NOW - 1) });
+
+        expect(sectionSessionEnded(store, KEYS, policy({ lifetimeSeconds: 0 }))).toBe(false);
+    });
+
+    it("ends on logout, when the server deletes the session marker", () => {
+        const cookies = "private_content_version=v1";
+
+        expect(sectionSessionEnded(live(), KEYS, policy({ cookies }))).toBe(true);
+    });
+
+    it("ends when the session marker belongs to another session", () => {
+        const cookies = "mage-cache-sessid=m2; private_content_version=v1";
+
+        expect(sectionSessionEnded(live(), KEYS, policy({ cookies }))).toBe(true);
+    });
+
+    it("ends when the snapshot was cached without recording its session marker", () => {
+        const store = live();
+        delete store.data.session;
+
+        expect(sectionSessionEnded(store, KEYS, policy())).toBe(true);
+    });
+
+    it("ends when the private content version cookie disappears", () => {
+        const cookies = "mage-cache-sessid=m1";
+
+        expect(sectionSessionEnded(live(), KEYS, policy({ cookies }))).toBe(true);
+    });
+
+    it("leaves a moved version to the reload, as it moves on every POST of the same session", () => {
+        const cookies = "mage-cache-sessid=m1; private_content_version=v2";
+
+        expect(sectionSessionEnded(live(), KEYS, policy({ cookies }))).toBe(false);
+    });
+
+    it("does not miss a version that was never synced", () => {
+        const cookies = "mage-cache-sessid=m1";
+
+        expect(sectionSessionEnded(live({ version: "" }), KEYS, policy({ cookies }))).toBe(false);
+    });
+
+    it("survives a session cookie with a malformed escape", () => {
+        const cookies = "mage-cache-sessid=%E0%A4%A; private_content_version=v1";
+
+        expect(() => sectionSessionEnded(live(), KEYS, policy({ cookies }))).not.toThrow();
+        expect(sectionSessionEnded(live(), KEYS, policy({ cookies }))).toBe(true);
+        expect(sectionSessionEnded(live({ session: "%E0%A4%A" }), KEYS, policy({ cookies }))).toBe(
+            false,
+        );
+    });
+
+    it("checks only what the binding configured", () => {
+        const store = memoryStorage({ sections: "{}", version: "v1" });
+        const bare = { sections: "sections", version: "version", website: "website" };
+
+        expect(
+            sectionSessionEnded(store, bare, policy({ cookies: "private_content_version=v1" })),
+        ).toBe(false);
+        expect(
+            sectionSessionEnded(
+                store,
+                bare,
+                policy({ cookies: "", sessionCookie: "", versionCookie: "" }),
+            ),
+        ).toBe(false);
+    });
+
+    it("forgets every private section, its bookkeeping and the tab-only copy", () => {
+        const store = live();
+        const tab = memoryStorage({ sections: JSON.stringify({ "obsidian-checkout": {} }) });
+
+        clearSectionStorage(store, KEYS, { storage: tab, names: ["obsidian-checkout"] });
+
+        expect(store.data).toEqual({});
+        expect(tab.data).toEqual({});
+    });
+
+    it("records the session marker and a deadline one cookie lifetime away", () => {
+        const store = memoryStorage();
+
+        stampSectionSession(store, KEYS, "m9");
+        extendSectionSession(store, KEYS, 3600, NOW);
+
+        expect(store.data).toEqual({ session: "m9", expires: String(NOW + 3600) });
+    });
+
+    it("drops the deadline when the session cookie has no lifetime", () => {
+        const store = memoryStorage({ expires: "1" });
+
+        extendSectionSession(store, KEYS, 0, NOW);
+
+        expect(store.data).toEqual({});
+    });
+
+    it("records nothing for keys the binding did not configure", () => {
+        const store = memoryStorage();
+        const bare = { sections: "sections", version: "version", website: "website" };
+
+        stampSectionSession(store, bare, "m9");
+        extendSectionSession(store, bare, 3600, NOW);
+
+        expect(store.data).toEqual({});
+    });
+
+    it("creates a fresh random marker every time", () => {
+        const first = createSessionMarker();
+
+        expect(first).toMatch(/^[0-9a-f]{32}$/);
+        expect(createSessionMarker()).not.toBe(first);
+        expect(createSessionMarker(undefined)).toMatch(/^[0-9a-f]{32}$/);
+    });
+});
+
+describe("sections kept to the tab", () => {
+    const KEYS = { sections: "sections", version: "version", website: "website" };
+    const NAMES = ["obsidian-checkout"];
+
+    it("splits sections between the shared and the tab-only set", () => {
+        expect(
+            partitionSections({ cart: { qty: 1 }, "obsidian-checkout": { masked: "x" } }, NAMES),
+        ).toEqual([{ cart: { qty: 1 } }, { "obsidian-checkout": { masked: "x" } }]);
+        expect(partitionSections(null, NAMES)).toEqual([{}, {}]);
+    });
+
+    it("writes the tab-only sections to the tab storage and the rest to the shared one", () => {
+        const shared = memoryStorage();
+        const tab = memoryStorage();
+
+        writeScopedSections(
+            shared,
+            KEYS,
+            { cart: { qty: 1 }, "obsidian-checkout": { masked: "x" } },
+            1,
+            "v1",
+            { storage: tab, names: NAMES },
+        );
+
+        expect(JSON.parse(shared.data.sections)).toEqual({ cart: { qty: 1 } });
+        expect(JSON.parse(tab.data.sections)).toEqual({ "obsidian-checkout": { masked: "x" } });
+    });
+
+    it("reads both back as one map", () => {
+        const shared = memoryStorage({
+            sections: JSON.stringify({ cart: { qty: 1 } }),
+            website: "1",
+        });
+        const tab = memoryStorage({
+            sections: JSON.stringify({ "obsidian-checkout": { masked: "x" } }),
+        });
+
+        expect(readScopedSections(shared, KEYS, 1, { storage: tab, names: NAMES })).toEqual({
+            cart: { qty: 1 },
+            "obsidian-checkout": { masked: "x" },
+        });
+    });
+
+    it("does not hand out a tab-only section a shared storage still holds from before", () => {
+        const shared = memoryStorage({
+            sections: JSON.stringify({ cart: { qty: 1 }, "obsidian-checkout": { masked: "x" } }),
+            website: "1",
+        });
+
+        expect(
+            readScopedSections(shared, KEYS, 1, { storage: memoryStorage(), names: NAMES }),
+        ).toEqual({ cart: { qty: 1 } });
+    });
+
+    it("discards the tab-only copy with the rest when the website changes", () => {
+        const shared = memoryStorage({ sections: "{}", website: "4" });
+        const tab = memoryStorage({ sections: JSON.stringify({ "obsidian-checkout": {} }) });
+
+        expect(readScopedSections(shared, KEYS, 7, { storage: tab, names: NAMES })).toEqual({});
+        expect(tab.data).toEqual({});
     });
 });

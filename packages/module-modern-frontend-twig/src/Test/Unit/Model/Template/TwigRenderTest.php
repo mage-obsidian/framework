@@ -269,6 +269,33 @@ class TwigRenderTest extends TestCase
         $this->assertSame('<!---->', $environment->render('t', ['oldPrice' => null]));
     }
 
+    public function testIslandIfEscapesAnUnsafeValueItIsAppliedTo(): void
+    {
+        $environment = $this->buildEnvironment(['t' => '{{ label|island_if(true) }}']);
+
+        $this->assertSame(
+            '&lt;script&gt;alert(1)&lt;/script&gt;',
+            $environment->render('t', ['label' => '<script>alert(1)</script>'])
+        );
+    }
+
+    public function testIslandListEscapesAnUnsafeValueItIsAppliedTo(): void
+    {
+        $environment = $this->buildEnvironment(['t' => '{{ label|island_list }}']);
+
+        $this->assertSame(
+            '<!--[-->&lt;img src=x onerror=alert(1)&gt;<!--]-->',
+            $environment->render('t', ['label' => '<img src=x onerror=alert(1)>'])
+        );
+    }
+
+    public function testIslandIfKeepsMarkupAlreadyMarkedSafe(): void
+    {
+        $environment = $this->buildEnvironment(['t' => '{{ label|raw|island_if(true) }}']);
+
+        $this->assertSame('<b>R&amp;D</b>', $environment->render('t', ['label' => '<b>R&amp;D</b>']));
+    }
+
     private function image(): Image
     {
         return new Image(

@@ -65,6 +65,43 @@ class CsvDictionaryTest extends TestCase
         $this->assertSame($dictionary, $this->csv->parse($this->csv->render($dictionary)));
     }
 
+    public function testParseKeepsAQuotedPhraseThatSpansSeveralLinesWhole(): void
+    {
+        $phrase = "Between two pages of this store, the browser keeps the previous page on\n"
+            . "                        screen until the next one has its main content.";
+        $contents = '"Appearance","Appearance"' . "\n"
+            . '"' . $phrase . '","' . $phrase . '"' . "\n"
+            . '"Browse","Browse"' . "\n";
+
+        $this->assertSame(
+            ['Appearance' => 'Appearance', $phrase => $phrase, 'Browse' => 'Browse'],
+            $this->csv->parse($contents)
+        );
+    }
+
+    public function testParseReadsWindowsLineEndingsAndEscapedQuotes(): void
+    {
+        $contents = "\"Say \"\"hi\"\"\",\"Di \"\"hola\"\"\"\r\n\"Path C:\\\",\"Ruta C:\\\"\r\n";
+
+        $this->assertSame(
+            ['Say "hi"' => 'Di "hola"', 'Path C:\\' => 'Ruta C:\\'],
+            $this->csv->parse($contents)
+        );
+    }
+
+    public function testAPublishedDictionaryWithAMultilinePhraseRendersBackUnchanged(): void
+    {
+        $published = '"Appearance","Apariencia"' . "\n"
+            . '"Between two pages of this store, the browser keeps the previous page on' . "\n"
+            . '                        screen until the next one has its main content, instead of showing it half' . "\n"
+            . '                        built. A first visit still paints progressively.","Entre dos páginas' . "\n"
+            . '                        de la tienda."' . "\n"
+            . '"Checkout","Finalizar compra"' . "\n"
+            . '"Checkout request failed (%1)","La solicitud falló (%1)"' . "\n";
+
+        $this->assertSame($published, $this->csv->render($this->csv->parse($published)));
+    }
+
     public function testCountNewIgnoresKnownAndDuplicatePhrases(): void
     {
         $existing = ['Known' => 'Known'];

@@ -184,6 +184,45 @@ class I18nCollectCommandTest extends TestCase
         $this->assertSame($first, $this->files);
     }
 
+    public function testAMultilinePhraseAlreadyInTheDictionarySurvivesARunWhole(): void
+    {
+        $phrase = "Between two pages of this store, the browser keeps the previous page on\n"
+            . "                        built. A first visit still paints progressively.";
+        $published = '"' . $phrase . '","' . $phrase . '"' . "\n"
+            . '"Checkout","Checkout"' . "\n"
+            . '"Checkout request failed (%1)","Checkout request failed (%1)"' . "\n"
+            . '"Order total","Order total"' . "\n"
+            . '"Your cart is empty","Your cart is empty"' . "\n";
+        $this->files[self::MODULE_SRC . '/i18n/en_US.csv'] = $published;
+
+        $this->collect();
+
+        $this->assertSame($published, $this->files[self::MODULE_SRC . '/i18n/en_US.csv']);
+    }
+
+    public function testAMultilinePhraseInASourceIsCollectedWholeAndVerbatim(): void
+    {
+        $twigPhrase = "Pay with a card\n                    or a wallet.";
+        $vuePhrase = "Pick up\n        in store";
+        $this->files[self::MODULE_SRC . '/view/frontend/templates/cart/payment.twig'] =
+            "<p>{{ __('" . $twigPhrase . "') }}</p>";
+        $this->files[self::MODULE_SRC . '/view/frontend/web/components/cart/Pickup.vue'] =
+            "<template><p>{{ \$t(\n            '" . $vuePhrase . "'\n        ) }}</p></template>";
+
+        $this->collect();
+        $dictionary = (new CsvDictionary())->parse($this->files[self::MODULE_SRC . '/i18n/en_US.csv']);
+        $first = $this->files;
+        $this->collect();
+
+        $this->assertSame($twigPhrase, $dictionary[$twigPhrase] ?? null);
+        $this->assertSame($vuePhrase, $dictionary[$vuePhrase] ?? null);
+        $this->assertSame([], array_filter(
+            array_keys($dictionary),
+            static fn (string|int $key): bool => str_starts_with((string)$key, ' ')
+        ));
+        $this->assertSame($first, $this->files);
+    }
+
     public function testTheRunReportsWhatItCollected(): void
     {
         $tester = $this->collect();

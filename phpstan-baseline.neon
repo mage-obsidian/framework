@@ -221,9 +221,3 @@ parameters:
 			identifier: nullCoalesce.offset
 			count: 2
 			path: packages/module-modern-frontend/src/Service/Contract/ContractDiff.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between non\-empty\-string and null will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: packages/module-modern-frontend/src/Service/I18n/CsvDictionary.php

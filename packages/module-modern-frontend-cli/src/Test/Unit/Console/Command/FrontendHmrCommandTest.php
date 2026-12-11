@@ -27,25 +27,25 @@ final class FrontendHmrCommandTest extends TestCase
         }
     }
 
-    public static function modesThatIgnoreHmr(): array
+    public function testShowWarnsThatAnEnabledFlagIsIgnoredInProductionMode(): void
+    {
+        $output = $this->show(State::MODE_PRODUCTION, true);
+
+        $this->assertStringContainsString('will be ignored because the system is in production mode', $output);
+    }
+
+    public static function modesThatRunHmr(): array
     {
         return [
+            'developer' => [State::MODE_DEVELOPER],
             'default' => [State::MODE_DEFAULT],
-            'production' => [State::MODE_PRODUCTION],
         ];
     }
 
-    #[DataProvider('modesThatIgnoreHmr')]
-    public function testShowWarnsThatAnEnabledFlagIsIgnoredOutsideDeveloperMode(string $mode): void
+    #[DataProvider('modesThatRunHmr')]
+    public function testShowDoesNotWarnOutsideProductionMode(string $mode): void
     {
         $output = $this->show($mode, true);
-
-        $this->assertStringContainsString('will be ignored because the system is in ' . $mode . ' mode', $output);
-    }
-
-    public function testShowDoesNotWarnInDeveloperMode(): void
-    {
-        $output = $this->show(State::MODE_DEVELOPER, true);
 
         $this->assertStringNotContainsString('will be ignored', $output);
     }

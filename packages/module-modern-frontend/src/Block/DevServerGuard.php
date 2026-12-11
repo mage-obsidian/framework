@@ -14,7 +14,7 @@ use Magento\Framework\View\Element\Context;
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 
 /**
- * Client-side developer guard: when HMR is enabled (developer mode) the
+ * Client-side developer guard: when HMR is enabled (developer/default mode) the
  * storefront depends on the Vite dev server. This injects a tiny script that
  * probes the dev server and, if it is unreachable, shows an actionable banner so
  * the developer never faces silent broken assets / cryptic 502s.

@@ -49,12 +49,12 @@ class DevDiagnosticsTest extends TestCase
         $this->assertTrue($this->diagnostics->evaluateHmr('production', false)->isOk());
     }
 
-    public function testHmrForcedOffInDefaultModeIsOk(): void
+    public function testHmrEnabledInDefaultModeIsOk(): void
     {
         $result = $this->diagnostics->evaluateHmr('default', true);
 
         $this->assertTrue($result->isOk());
-        $this->assertStringContainsString('only runs in developer mode', $result->message);
+        $this->assertSame('Enabled.', $result->message);
     }
 
     public function testHmrDisabledInDeveloperIsWarn(): void

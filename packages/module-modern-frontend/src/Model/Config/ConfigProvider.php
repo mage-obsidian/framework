@@ -67,7 +67,7 @@ class ConfigProvider implements ArgumentInterface
      */
     public function isHmrEnabled(): bool
     {
-        if ($this->state->getMode() !== State::MODE_DEVELOPER) {
+        if ($this->state->getMode() === State::MODE_PRODUCTION) {
             return false;
         }
         return (bool)$this->scopeConfig->getValue(self::HMR_ENABLED, ScopeInterface::SCOPE_STORE);

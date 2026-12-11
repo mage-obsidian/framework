@@ -49,9 +49,9 @@ class ConfigProviderTest extends TestCase
         $this->assertTrue($this->hmrProvider(State::MODE_DEVELOPER)->isHmrEnabled());
     }
 
-    public function testHmrIsForcedOffInDefaultMode(): void
+    public function testHmrRunsInDefaultModeWhenEnabled(): void
     {
-        $this->assertFalse($this->hmrProvider(State::MODE_DEFAULT)->isHmrEnabled());
+        $this->assertTrue($this->hmrProvider(State::MODE_DEFAULT)->isHmrEnabled());
     }
 
     public function testHmrIsForcedOffInProductionMode(): void

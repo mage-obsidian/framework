@@ -9,14 +9,17 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Test\Unit\Model\Template;
 
+use Magento\Framework\App\ObjectManager;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Component\ComponentRegistrarInterface;
+use Magento\Framework\ObjectManagerInterface;
 use Magento\Framework\View\FileSystem as ViewFileSystem;
 use MageObsidian\ModernFrontendTwig\Model\Template\FilesystemLoader;
 use MageObsidian\ModernFrontendTwig\Model\Template\TemplateHierarchy;
 use MageObsidian\ModernFrontendTwig\Model\Template\TemplateNamespaces;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
 use Twig\Error\LoaderError;
 
 /**
@@ -304,5 +307,30 @@ class FilesystemLoaderTest extends TestCase
         $loader = $this->loader($this->resolvingTo('Acme_Demo::html/x..y.twig'));
 
         $this->assertSame($this->file, $loader->getCacheKey('Acme_Demo::html/x..y.twig'));
+    }
+
+    public function testFallsBackToTheObjectManagerForTheComponentRegistrar(): void
+    {
+        $objectManager = $this->createMock(ObjectManagerInterface::class);
+        $objectManager->expects($this->once())
+            ->method('get')
+            ->with(ComponentRegistrarInterface::class)
+            ->willReturn($this->registrar());
+
+        $instance = new ReflectionProperty(ObjectManager::class, '_instance');
+        $previous = $instance->getValue();
+        ObjectManager::setInstance($objectManager);
+
+        try {
+            $loader = new FilesystemLoader(
+                $this->createMock(ViewFileSystem::class),
+                $this->createMock(TemplateNamespaces::class),
+                $this->passthroughHierarchy()
+            );
+
+            $this->assertSame('<p>{{ label }}</p>', $loader->getSourceContext($this->file)->getCode());
+        } finally {
+            $instance->setValue(null, $previous);
+        }
     }
 }

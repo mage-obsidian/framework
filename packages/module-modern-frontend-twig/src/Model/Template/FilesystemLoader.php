@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Model\Template;
 
+use Magento\Framework\App\ObjectManager;
 use Magento\Framework\Component\ComponentRegistrar;
 use Magento\Framework\Component\ComponentRegistrarInterface;
 use Magento\Framework\View\FileSystem as ViewFileSystem;
@@ -35,18 +36,22 @@ class FilesystemLoader implements LoaderInterface
 
     private ?array $roots = null;
 
+    private readonly ComponentRegistrarInterface $componentRegistrar;
+
     /**
      * @param ViewFileSystem $viewFileSystem
      * @param TemplateNamespaces $namespaces
      * @param TemplateHierarchy $hierarchy
-     * @param ComponentRegistrarInterface $registrar
+     * @param ComponentRegistrarInterface|null $componentRegistrar
      */
     public function __construct(
         private readonly ViewFileSystem $viewFileSystem,
         private readonly TemplateNamespaces $namespaces,
         private readonly TemplateHierarchy $hierarchy,
-        private readonly ComponentRegistrarInterface $registrar
+        ?ComponentRegistrarInterface $componentRegistrar = null
     ) {
+        $this->componentRegistrar = $componentRegistrar
+            ?? ObjectManager::getInstance()->get(ComponentRegistrarInterface::class);
     }
 
     /**
@@ -185,7 +190,7 @@ class FilesystemLoader implements LoaderInterface
 
         $roots = [];
         foreach (self::TEMPLATE_ROOTS as $type) {
-            foreach ($this->registrar->getPaths($type) as $directory) {
+            foreach ($this->componentRegistrar->getPaths($type) as $directory) {
                 $roots[] = realpath($directory) ?: rtrim($directory, '/');
             }
         }

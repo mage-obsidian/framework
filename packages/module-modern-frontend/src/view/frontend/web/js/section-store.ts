@@ -301,7 +301,7 @@ export function createSectionStore(config: SectionStoreConfig) {
          * on their contents (rather than just displaying them) has to know.
          */
         function isStale(): boolean {
-            return needsHydration(sections.value, readSyncedVersion(), cookieVersion());
+            return needsHydration(sections.value, readSyncedVersion(), cookieVersion(), sessionSections);
         }
 
         /**

@@ -190,6 +190,20 @@ describe("needsHydration", () => {
     it("does not hydrate when there is no version cookie to compare", () => {
         expect(needsHydration({ cart: {} }, "v1", "")).toBe(false);
     });
+
+    it("hydrates when only tab-scoped sections survive the shared storage", () => {
+        expect(needsHydration({ "obsidian-checkout": {} }, "v2", "v2", ["obsidian-checkout"])).toBe(
+            true,
+        );
+    });
+
+    it("does not hydrate when shared sections sit next to tab-scoped ones", () => {
+        expect(
+            needsHydration({ cart: {}, "obsidian-checkout": {} }, "v2", "v2", [
+                "obsidian-checkout",
+            ]),
+        ).toBe(false);
+    });
 });
 
 describe("sessionInvalidated", () => {

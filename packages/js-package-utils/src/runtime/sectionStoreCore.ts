@@ -212,8 +212,10 @@ export function needsHydration(
     sections: SectionMap | null | undefined,
     syncedVersion: string,
     currentVersion: string,
+    sessionNames: string[] = [],
 ): boolean {
-    if (!sections || typeof sections !== "object" || Object.keys(sections).length === 0) {
+    const [shared] = partitionSections(sections, sessionNames);
+    if (Object.keys(shared).length === 0) {
         return true;
     }
     return currentVersion !== "" && currentVersion !== syncedVersion;

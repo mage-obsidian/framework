@@ -42,6 +42,12 @@ class ViteResolver implements ArgumentInterface
 
     public const string ICON_SET_SOLID = 'solid';
 
+    private const array ICON_SETS = [self::ICON_SET_SOLID, self::ICON_SET_OUTLINE];
+
+    private const array ICON_SIZES = ['16', '20', '24'];
+
+    private const string ICON_NAME_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.svg)?$/';
+
     private const string ICON_ASSET_PREFIX = 'MageObsidian_ModernFrontend::assets/@heroicons/';
 
     /** Any icon that exists; only its resolved URL's directory is used. */
@@ -387,7 +393,8 @@ class ViteResolver implements ArgumentInterface
         string $size = '24',
         string $class = '',
     ): string {
-        if (!pathinfo($iconName, PATHINFO_EXTENSION)) {
+        $this->assertIcon($iconName, $iconSet, $size);
+        if (!str_ends_with($iconName, '.svg')) {
             $iconName .= '.svg';
         }
         $url = $this->getIconBaseUrl() . "{$size}/{$iconSet}/{$iconName}";
@@ -410,6 +417,19 @@ class ViteResolver implements ArgumentInterface
             $classAttr,
             $url
         );
+    }
+
+    private function assertIcon(string $iconName, string $iconSet, string $size): void
+    {
+        if (!in_array($iconSet, self::ICON_SETS, true)) {
+            throw new InvalidArgumentException(sprintf('Unknown icon set "%s".', $iconSet));
+        }
+        if (!in_array($size, self::ICON_SIZES, true)) {
+            throw new InvalidArgumentException(sprintf('Unsupported icon size "%s".', $size));
+        }
+        if (preg_match(self::ICON_NAME_PATTERN, $iconName) !== 1) {
+            throw new InvalidArgumentException(sprintf('Invalid icon name "%s".', $iconName));
+        }
     }
 
     /**

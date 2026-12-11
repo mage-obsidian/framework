@@ -19,6 +19,7 @@ use MageObsidian\ModernFrontend\Service\Csp\PaymentPages;
 use MageObsidian\ModernFrontend\Service\EagerIslandRegistry;
 use MageObsidian\ModernFrontend\Service\IslandManifest;
 use MageObsidian\ModernFrontend\ViewModel\ViteResolver;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -551,6 +552,35 @@ class ViteResolverTest extends TestCase
      * that renders no whitespace, and the indentation alone makes Vue reject the
      * subtree — so the markup has to arrive on one line.
      */
+    public static function invalidIcons(): array
+    {
+        return [
+            'traversal in the name' => ['../../../etc/passwd', 'solid', '24'],
+            'attribute breakout in the name' => ['x"><script>', 'solid', '24'],
+            'uppercase name' => ['Check', 'solid', '24'],
+            'foreign extension' => ['check.png', 'solid', '24'],
+            'empty name' => ['', 'solid', '24'],
+            'unknown set' => ['check', '../solid', '24'],
+            'attribute breakout in the size' => ['check', 'solid', '24" onload="alert(1)'],
+            'unsupported size' => ['check', 'solid', '32'],
+        ];
+    }
+
+    #[DataProvider('invalidIcons')]
+    public function testGetHeroIconRejectsAnythingOutsideTheIconSet(string $name, string $set, string $size): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $this->buildResolver()->getHeroIcon($name, $set, $size);
+    }
+
+    public function testGetHeroIconAcceptsANameThatAlreadyCarriesTheSvgExtension(): void
+    {
+        $svg = $this->buildResolver()->getHeroIcon('arrow-left.svg', 'solid', '16');
+
+        $this->assertStringContainsString('@heroicons/16/solid/arrow-left.svg#icon', $svg);
+    }
+
     public function testServerHtmlKeepsTheSpaceBetweenInlineElementsAndPreformattedText(): void
     {
         $html = $this->buildResolver()->renderVueComponent(

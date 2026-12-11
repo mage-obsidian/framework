@@ -83,12 +83,6 @@ export default defineConfig(async () => {
             themeSourceWatcher(CURRENT_THEME),
             vue(),
             magentoHrmRewrite(),
-            {
-                name: "@tailwindcss/vite:generate", apply: "build", enforce: "pre", async transform(n, a) {
-                    // console.log('transform', n, a);
-                    // console.log('tt')
-                }
-            },
             tailwindcss(),
             subresourceIntegrity(),
         ],

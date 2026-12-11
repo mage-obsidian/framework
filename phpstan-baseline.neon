@@ -91,12 +91,6 @@ parameters:
 			path: packages/module-modern-frontend/src/Model/Cms/IslandDirective.php
 
 		-
-			message: '#^Strict comparison using \=\=\= between string and false will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: packages/module-modern-frontend/src/Model/Csp/ScopedBlockCache.php
-
-		-
 			message: '#^Offset ''srcset'' on array\{srcset\: string, type\?\: string, media\?\: string, sizes\?\: string\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 1

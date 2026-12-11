@@ -34,13 +34,16 @@ class EnvironmentFactoryTest extends TestCase
         }
     }
 
-    private function factory(array $extensions, string|false|null $cacheDirectory = null): EnvironmentFactory
-    {
+    private function factory(
+        array $extensions,
+        string|false|null $cacheDirectory = null,
+        string $mode = State::MODE_PRODUCTION
+    ): EnvironmentFactory {
         $loader = $this->createMock(FilesystemLoader::class);
         $compiledCache = $this->createMock(CompiledTemplateCache::class);
         $compiledCache->method('getDirectory')->willReturn($cacheDirectory ?? sys_get_temp_dir());
         $state = $this->createMock(State::class);
-        $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
+        $state->method('getMode')->willReturn($mode);
 
         return new EnvironmentFactory($loader, $compiledCache, $state, $extensions);
     }
@@ -88,8 +91,18 @@ class EnvironmentFactoryTest extends TestCase
         $this->assertFalse($this->factory([], false)->create()->getCache());
     }
 
-    public function testKeepsAutoReloadOnInProductionMode(): void
+    public function testTurnsAutoReloadOffInProductionMode(): void
     {
-        $this->assertTrue($this->factory([])->create()->isAutoReload());
+        $this->assertFalse($this->factory([])->create()->isAutoReload());
+    }
+
+    public function testKeepsAutoReloadOnInDeveloperMode(): void
+    {
+        $this->assertTrue($this->factory([], null, State::MODE_DEVELOPER)->create()->isAutoReload());
+    }
+
+    public function testKeepsAutoReloadOnInDefaultMode(): void
+    {
+        $this->assertTrue($this->factory([], null, State::MODE_DEFAULT)->create()->isAutoReload());
     }
 }

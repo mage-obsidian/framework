@@ -33,8 +33,9 @@ theme fallback resolves `.twig` overrides exactly like `.phtml`.
   - filters mirroring `$escaper`: `|escape_url`, `|escape_html_attr`, `|escape_js`, `|escape_css`
 - Block data via `{{ block.getX() }}` / `{{ block.getData('x') }}`.
 
-Compiled templates are cached under `var/cache/twig`. In developer mode templates auto-reload on
-change and `strict_variables` / `debug` are enabled.
+Compiled templates are cached under `var/cache/twig`. Outside production mode templates auto-reload
+on change; in production they are only recompiled when the build changes or the `twig_templates`
+cache type is cleaned. In developer mode `strict_variables` / `debug` are enabled.
 
 > Note: this engine improves **server-template ergonomics**. It does not change runtime/browser
 > performance — that is governed by the Vue/Vite/Tailwind output.

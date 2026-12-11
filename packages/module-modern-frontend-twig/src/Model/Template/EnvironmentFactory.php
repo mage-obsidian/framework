@@ -20,9 +20,7 @@ use UnexpectedValueException;
  * Builds the shared Twig environment.
  *
  * Where compiled templates go, and when they are dropped, belongs to
- * {@see CompiledTemplateCache}. `auto_reload` recompiles a template whose source
- * is newer than the cache, which covers templates edited in place; it is on in
- * every mode because the alternative is silently serving stale HTML. `debug`
+ * {@see CompiledTemplateCache}. `debug`
  * enables `{{ dump() }}` and `strict_variables` turns an undefined variable into
  * an error instead of a silent empty string, both developer-mode only. HTML
  * auto-escaping is always on — the main security gain over raw phtml. The
@@ -61,12 +59,13 @@ class EnvironmentFactory
             return $this->environment;
         }
 
-        $isDeveloper = $this->appState->getMode() === State::MODE_DEVELOPER;
+        $mode = $this->appState->getMode();
+        $isDeveloper = $mode === State::MODE_DEVELOPER;
 
         $environment = new Environment($this->loader, [
             'cache' => $this->compiledTemplateCache->getDirectory(),
             'autoescape' => 'html',
-            'auto_reload' => true,
+            'auto_reload' => $mode !== State::MODE_PRODUCTION,
             'debug' => $isDeveloper,
             'strict_variables' => $isDeveloper,
         ]);

@@ -29,9 +29,16 @@ export interface SectionLoadOptions {
 export interface SectionRuntimeConfig {
     lifetimeSeconds: number;
     expirableSections: string[];
+    sessionLifetimeSeconds: number;
+    sessionSections: string[];
 }
 
-type SectionRuntimeGlobal = { lifetime?: unknown; expirable?: unknown };
+type SectionRuntimeGlobal = {
+    lifetime?: unknown;
+    expirable?: unknown;
+    sessionLifetime?: unknown;
+    sessionOnly?: unknown;
+};
 
 interface SectionRuntimeScope {
     __MAGE_OBSIDIAN_SECTIONS__?: SectionRuntimeGlobal;
@@ -273,14 +280,23 @@ export function readSectionRuntimeConfig(
 ): SectionRuntimeConfig {
     const config = readPageConfig(PageConfig.Sections, scope) as
         SectionRuntimeGlobal | null | undefined;
-    const lifetime = Number(config && config.lifetime);
-    const expirable = config && config.expirable;
     return {
-        lifetimeSeconds: Number.isFinite(lifetime) && lifetime > 0 ? lifetime : 0,
-        expirableSections: Array.isArray(expirable)
-            ? expirable.filter((name): name is string => typeof name === "string")
-            : [],
+        lifetimeSeconds: positiveSeconds(config && config.lifetime),
+        expirableSections: stringList(config && config.expirable),
+        sessionLifetimeSeconds: positiveSeconds(config && config.sessionLifetime),
+        sessionSections: stringList(config && config.sessionOnly),
     };
+}
+
+function positiveSeconds(value: unknown): number {
+    const seconds = Number(value);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+}
+
+function stringList(value: unknown): string[] {
+    return Array.isArray(value)
+        ? value.filter((name): name is string => typeof name === "string")
+        : [];
 }
 
 /**
@@ -325,6 +341,21 @@ export interface SectionStorageKeys {
     sections: string;
     version: string;
     website: string;
+    session?: string;
+    expires?: string;
+}
+
+export interface SectionSessionPolicy {
+    cookies: string | null | undefined;
+    sessionCookie: string;
+    versionCookie: string;
+    lifetimeSeconds: number;
+    nowSeconds: number;
+}
+
+export interface TransientSections {
+    storage: SectionStorage;
+    names: string[];
 }
 
 export interface SectionScopeSource {
@@ -349,18 +380,26 @@ export function readScopedSections(
     storage: SectionStorage,
     keys: SectionStorageKeys,
     currentWebsiteId: SectionScope,
+    transient?: TransientSections | null,
 ): SectionMap {
     const stored = storage.getItem(keys.website);
     const known = currentWebsiteId !== null && currentWebsiteId !== undefined;
     const unstamped = stored === null || stored === "";
     const cached = storage.getItem(keys.sections) !== null;
     if (known && ((!unstamped && stored !== String(currentWebsiteId)) || (unstamped && cached))) {
-        storage.removeItem(keys.sections);
-        storage.removeItem(keys.version);
-        storage.removeItem(keys.website);
+        clearSectionStorage(storage, keys, transient);
         return {};
     }
-    return parseSectionStorage(storage.getItem(keys.sections));
+    const persistent = parseSectionStorage(storage.getItem(keys.sections));
+    if (!transient) {
+        return persistent;
+    }
+    const [, sessionOnly] = partitionSections(
+        parseSectionStorage(transient.storage.getItem(keys.sections)),
+        transient.names,
+    );
+    const [shared] = partitionSections(persistent, transient.names);
+    return { ...shared, ...sessionOnly };
 }
 
 export function writeScopedSections(
@@ -369,14 +408,114 @@ export function writeScopedSections(
     sections: SectionMap,
     currentWebsiteId: SectionScope,
     syncedVersion?: string,
+    transient?: TransientSections | null,
 ): void {
-    storage.setItem(keys.sections, JSON.stringify(sections));
+    const [shared, sessionOnly] = transient
+        ? partitionSections(sections, transient.names)
+        : [sections, {}];
+    storage.setItem(keys.sections, JSON.stringify(shared));
+    if (transient) {
+        transient.storage.setItem(keys.sections, JSON.stringify(sessionOnly));
+    }
     if (syncedVersion !== undefined) {
         storage.setItem(keys.version, syncedVersion);
     }
     if (currentWebsiteId !== null && currentWebsiteId !== undefined) {
         storage.setItem(keys.website, String(currentWebsiteId));
     }
+}
+
+export function partitionSections(
+    sections: SectionMap | null | undefined,
+    names: string[],
+): [SectionMap, SectionMap] {
+    const shared: SectionMap = {};
+    const sessionOnly: SectionMap = {};
+    for (const [name, value] of Object.entries(pickObjectEntries(sections))) {
+        (names.includes(name) ? sessionOnly : shared)[name] = value;
+    }
+    return [shared, sessionOnly];
+}
+
+export function clearSectionStorage(
+    storage: SectionStorage,
+    keys: SectionStorageKeys,
+    transient?: TransientSections | null,
+): void {
+    for (const key of [keys.sections, keys.version, keys.website, keys.session, keys.expires]) {
+        if (key) {
+            storage.removeItem(key);
+        }
+    }
+    transient?.storage.removeItem(keys.sections);
+}
+
+export function sectionSessionEnded(
+    storage: SectionStorage,
+    keys: SectionStorageKeys,
+    policy: SectionSessionPolicy,
+): boolean {
+    const syncedVersion = storage.getItem(keys.version) ?? "";
+    if (
+        policy.versionCookie &&
+        syncedVersion !== "" &&
+        readCookie(policy.cookies, policy.versionCookie) === ""
+    ) {
+        return true;
+    }
+    if (policy.sessionCookie && keys.session) {
+        const marker = storage.getItem(keys.session) ?? "";
+        if (marker === "" || readCookie(policy.cookies, policy.sessionCookie) !== marker) {
+            return true;
+        }
+    }
+    if (policy.lifetimeSeconds > 0 && keys.expires) {
+        const deadline = Number(storage.getItem(keys.expires) ?? "");
+        if (!Number.isFinite(deadline) || deadline <= policy.nowSeconds) {
+            return true;
+        }
+    }
+    return false;
+}
+
+export function stampSectionSession(
+    storage: SectionStorage,
+    keys: SectionStorageKeys,
+    marker: string,
+): void {
+    if (keys.session) {
+        storage.setItem(keys.session, marker);
+    }
+}
+
+export function extendSectionSession(
+    storage: SectionStorage,
+    keys: SectionStorageKeys,
+    lifetimeSeconds: number,
+    nowSeconds: number,
+): void {
+    if (!keys.expires) {
+        return;
+    }
+    if (Number.isFinite(lifetimeSeconds) && lifetimeSeconds > 0) {
+        storage.setItem(keys.expires, String(nowSeconds + lifetimeSeconds));
+        return;
+    }
+    storage.removeItem(keys.expires);
+}
+
+export function createSessionMarker(
+    source: Pick<Crypto, "getRandomValues"> | undefined = globalThis.crypto,
+): string {
+    const bytes = new Uint8Array(16);
+    if (source && typeof source.getRandomValues === "function") {
+        source.getRandomValues(bytes);
+    } else {
+        for (let index = 0; index < bytes.length; index++) {
+            bytes[index] = Math.floor(Math.random() * 256);
+        }
+    }
+    return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function pickObjectEntries(value: unknown): SectionMap {

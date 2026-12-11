@@ -79,7 +79,7 @@ jobs:
         env:
           EXPECTED_REPOSITORY: ${{ github.repository }}
         run: test "$(node -p "require('./package.json').repository.url")" = "git+https://github.com/${EXPECTED_REPOSITORY}.git"
-      - run: pnpm install
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm publish --no-git-checks
 

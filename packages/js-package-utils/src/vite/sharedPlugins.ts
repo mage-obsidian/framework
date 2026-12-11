@@ -20,7 +20,7 @@ import configResolver from "../core/configResolver.ts";
  * playground all resolve imports through the exact same chain instead of each
  * reimplementing it and drifting.
  */
-export function getResolverPlugins(options = {}) {
+export function getResolverPlugins(options: { themeName?: string } = {}) {
     return [
         inheritModuleResolver(),
         inheritAssetsModuleResolver(),
@@ -36,7 +36,7 @@ export function getResolverPlugins(options = {}) {
  * `Vendor_Module::` imports MUST call this first: without it the resolver map
  * is empty and those imports resolve to undefined with no error.
  */
-export function ensurePrecompiled(themeName) {
+export function ensurePrecompiled(themeName: string): Promise<void> {
     return preCompileMagentoFiles(themeName);
 }
 
@@ -49,7 +49,7 @@ export function ensurePrecompiled(themeName) {
  * unstyled with no components. Deriving the list from each module/theme `src`
  * makes the dev server serve sources wherever they physically live.
  */
-export function getFsAllowList(rootDir) {
+export function getFsAllowList(rootDir: string): string[] {
     const srcRoots = [
         ...configResolver.getModulesConfigArray(),
         ...configResolver.getThemesConfigArray(),

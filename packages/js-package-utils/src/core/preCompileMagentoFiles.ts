@@ -18,9 +18,9 @@ import { PRECOMPILED_FOLDER } from "../config/default.ts";
 // theme after the contract changed (e.g. a module enabled/disabled mid dev
 // server) — re-precompiles. Keying on the hash, not just the theme name, makes
 // the invalidation dimension explicit instead of relying on process isolation.
-const precompiledByTheme = new Map();
+const precompiledByTheme = new Map<string, string>();
 
-export default async (themeName) => {
+export default async (themeName: string): Promise<void> => {
     const contractHash = configResolver.getContractHash();
     if (precompiledByTheme.get(themeName) === contractHash) {
         return;

@@ -6,13 +6,26 @@ import path from "path";
 import fs from "fs";
 import deepmerge from "deepmerge";
 import { THEME_MODULE_WEB_PATH } from "../config/default.ts";
-import configResolver from "./configResolver.ts";
+import configResolver, { type ThemeDefinition } from "./configResolver.ts";
 import { getThemeChain } from "./themeChain.ts";
 
-const themeConfigCache = new Map();
-const themeConfigPlainCache = new Map();
+export interface ThemeConfig {
+    includeCssSourceFromParentThemes?: boolean;
+    ignoredCssFromModules?: string[] | "all";
+    ignoredTailwindConfigFromModules?: string[] | "all";
+    scanCmsContent?: boolean;
+    exposeNpmPackages?: string[];
+    vue?: {
+        runtimeOnly?: boolean;
+        [key: string]: unknown;
+    };
+    [key: string]: unknown;
+}
 
-function getThemeConfigPath(themeSrc) {
+const themeConfigCache = new Map<string, ThemeConfig>();
+const themeConfigPlainCache = new Map<string, ThemeConfig>();
+
+function getThemeConfigPath(themeSrc: string): string {
     return path.join(
         themeSrc,
         THEME_MODULE_WEB_PATH,
@@ -20,33 +33,39 @@ function getThemeConfigPath(themeSrc) {
     );
 }
 
-async function loadThemeConfig(themeDefinition, themeName) {
+async function loadThemeConfig(
+    themeDefinition: ThemeDefinition | undefined,
+    themeName: string,
+): Promise<ThemeConfig | null> {
     if (!themeDefinition) return null;
-    if (themeConfigPlainCache.has(themeName)) return themeConfigPlainCache.get(themeName);
+    const cachedPlain = themeConfigPlainCache.get(themeName);
+    if (cachedPlain) return cachedPlain;
 
     const configPath = getThemeConfigPath(themeDefinition.src);
     if (!fs.existsSync(configPath)) return {};
 
     try {
-        let themeConfig = await import(pathToFileUrl(configPath));
-        themeConfig = themeConfig.default ?? themeConfig;
+        const imported = await import(pathToFileUrl(configPath));
+        const themeConfig: ThemeConfig = imported.default ?? imported;
 
         themeConfigPlainCache.set(themeName, themeConfig);
         return deepmerge({}, themeConfig);
     } catch (error) {
-        console.error(`Failed to load configuration for theme "${themeName}":`, error.message);
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`Failed to load configuration for theme "${themeName}":`, message);
         return null;
     }
 }
 
-function pathToFileUrl(filePath) {
+function pathToFileUrl(filePath: string): string {
     const resolvedPath = path.resolve(filePath);
     const fileUrl = new URL(`file://${resolvedPath}`);
     return fileUrl.href;
 }
 
-export async function getThemeConfig(themeName) {
-    if (themeConfigCache.has(themeName)) return themeConfigCache.get(themeName);
+export async function getThemeConfig(themeName: string): Promise<ThemeConfig | null> {
+    const cached = themeConfigCache.get(themeName);
+    if (cached) return cached;
 
     const themes = configResolver.getMagentoConfig().themes;
     const themeDefinition = themes[themeName];

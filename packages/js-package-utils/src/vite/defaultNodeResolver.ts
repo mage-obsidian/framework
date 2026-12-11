@@ -6,7 +6,7 @@ export default {
     name: "default-node-resolver",
     resolveId: {
         order: "post",
-        handler(id) {
+        handler(id: string): string | null {
             try {
                 const resolvedPath = import.meta.resolve(id);
                 if (resolvedPath) {

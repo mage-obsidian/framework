@@ -107,3 +107,111 @@ describe("configResolver contract hash + mtime reload", () => {
         );
     });
 });
+
+describe("configResolver typed errors", () => {
+    let tmpFile;
+
+    beforeEach(() => {
+        vi.resetModules();
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        if (tmpFile && fs.existsSync(tmpFile)) {
+            fs.rmSync(tmpFile);
+        }
+    });
+
+    test("throws CONTRACT_READ_ERROR without calling process.exit when contract is missing", async () => {
+        const missingFile = path.join(
+            os.tmpdir(),
+            `obsidian-missing-${process.pid}-${Date.now()}.json`,
+        );
+        const exitSpy = vi.spyOn(process, "exit").mockImplementation(() => {
+            throw new Error("unexpected process.exit");
+        });
+
+        vi.doMock("#config/default.ts", () => ({
+            __esModule: true,
+            MAGENTO_ROOT: "/srv/app",
+            DEPENDENCY_CONFIG_FILE_PATH: missingFile,
+            OUTPUT_THEME_DIR: "web/generated",
+        }));
+
+        const { default: configResolver, ConfigResolverError } =
+            await import("#core/configResolver.ts");
+
+        let caught;
+        try {
+            configResolver.getMagentoConfig();
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(ConfigResolverError);
+        expect(caught.code).toBe("CONTRACT_READ_ERROR");
+        expect(caught.format()).toContain(missingFile);
+        expect(caught.format()).toContain("mage-obsidian:frontend:config --generate");
+        expect(exitSpy).not.toHaveBeenCalled();
+    });
+
+    test("throws CONTRACT_PARSE_ERROR when contract JSON is malformed", async () => {
+        tmpFile = path.join(os.tmpdir(), `obsidian-malformed-${process.pid}.json`);
+        fs.writeFileSync(tmpFile, "{not-valid-json");
+
+        vi.doMock("#config/default.ts", () => ({
+            __esModule: true,
+            MAGENTO_ROOT: "/srv/app",
+            DEPENDENCY_CONFIG_FILE_PATH: tmpFile,
+            OUTPUT_THEME_DIR: "web/generated",
+        }));
+
+        const { default: configResolver, ConfigResolverError } =
+            await import("#core/configResolver.ts");
+
+        let caught;
+        try {
+            configResolver.getMagentoConfig();
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(ConfigResolverError);
+        expect(caught.code).toBe("CONTRACT_PARSE_ERROR");
+        expect(caught.format()).toContain(tmpFile);
+    });
+
+    test("throws CONTRACT_INVALID with validation details when contract fails validation", async () => {
+        tmpFile = path.join(os.tmpdir(), `obsidian-invalid-${process.pid}.json`);
+        fs.writeFileSync(tmpFile, JSON.stringify({ schema_version: "0.0.1" }));
+
+        vi.doMock("#config/default.ts", () => ({
+            __esModule: true,
+            MAGENTO_ROOT: "/srv/app",
+            DEPENDENCY_CONFIG_FILE_PATH: tmpFile,
+            OUTPUT_THEME_DIR: "web/generated",
+        }));
+        vi.doMock("#core/contractValidator.ts", () => ({
+            __esModule: true,
+            validateContract: () => ({
+                ok: false,
+                errors: ['Missing required key "modules".'],
+            }),
+        }));
+
+        const { default: configResolver, ConfigResolverError } =
+            await import("#core/configResolver.ts");
+
+        let caught;
+        try {
+            configResolver.getMagentoConfig();
+        } catch (error) {
+            caught = error;
+        }
+
+        expect(caught).toBeInstanceOf(ConfigResolverError);
+        expect(caught.code).toBe("CONTRACT_INVALID");
+        expect(caught.details[0]).toContain('Missing required key "modules".');
+        expect(caught.format()).toContain("Invalid MageObsidian frontend contract");
+    });
+});

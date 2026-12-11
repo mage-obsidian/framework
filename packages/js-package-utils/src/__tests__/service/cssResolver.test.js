@@ -230,3 +230,25 @@ describe("getTemplateSources", () => {
         });
     });
 });
+
+describe("cssResolver lazy contract loading", () => {
+    beforeEach(() => {
+        vi.resetModules();
+    });
+
+    test("does not read the contract at import time", async () => {
+        const mockConfig = createMockConfigResolver("a").default;
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: mockConfig,
+        }));
+
+        const { getTemplateSources } = await import("#core/cssResolver.ts");
+
+        expect(mockConfig.getMagentoConfig).not.toHaveBeenCalled();
+
+        await getTemplateSources("Vendor/theme-a");
+
+        expect(mockConfig.getModulesConfigArray).toHaveBeenCalled();
+    });
+});

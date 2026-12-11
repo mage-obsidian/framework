@@ -28,7 +28,7 @@ export function findUnhashedReachableFiles(manifest: Manifest, entryKeys: string
 
     while (stack.length > 0) {
         const key = stack.pop();
-        if (visited.has(key)) continue;
+        if (key === undefined || visited.has(key)) continue;
         visited.add(key);
 
         const entry = manifest[key];
@@ -49,8 +49,9 @@ export default function subresourceIntegrity() {
     return {
         name: "mage-obsidian:subresource-integrity",
         apply: "build",
-        writeBundle(options) {
+        writeBundle(options: { dir?: string }): void {
             const outDir = options.dir;
+            if (!outDir) return;
             const manifestFile = path.join(outDir, MANIFEST_PATH);
             const manifest: Manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
 

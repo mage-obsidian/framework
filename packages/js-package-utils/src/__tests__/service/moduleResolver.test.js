@@ -316,3 +316,25 @@ describe("invalidateTheme", () => {
         expect(readdir).toHaveBeenCalled(); // cache cleared -> recomputed from disk
     });
 });
+
+describe("lazy contract loading", () => {
+    beforeEach(() => {
+        vi.resetModules();
+    });
+
+    test("does not read the contract at import time", async () => {
+        const mockConfig = createMockConfigResolver("a").default;
+        vi.doMock("#core/configResolver.ts", () => ({
+            __esModule: true,
+            default: mockConfig,
+        }));
+
+        const mod = await import("#core/moduleResolver.ts");
+
+        expect(mockConfig.getMagentoConfig).not.toHaveBeenCalled();
+
+        await mod.default.getAllJsVueFilesWithInheritance("Vendor/theme-a");
+
+        expect(mockConfig.getMagentoConfig).toHaveBeenCalled();
+    });
+});

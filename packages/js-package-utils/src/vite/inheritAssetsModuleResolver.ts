@@ -8,11 +8,11 @@ import { getThemeChain } from "../core/themeChain.ts";
 import fs from "fs";
 
 export default function customAssetsResolverPlugin() {
-    const CURRENT_THEME = process.env.CURRENT_THEME;
+    const CURRENT_THEME = process.env.CURRENT_THEME ?? "";
     const THEME_ASSETS_PATH = "web";
     const MODULE_ASSETS_PATH = "view/frontend/web";
 
-    function tryResolveAssetPathByTheme(themeName, filePath) {
+    function tryResolveAssetPathByTheme(themeName: string, filePath: string): string | null {
         for (const name of getThemeChain(themeName)) {
             const themeAssetPath = path.join(configResolver.getThemeDefinition(name).src, filePath);
             if (fs.existsSync(themeAssetPath)) {
@@ -23,8 +23,11 @@ export default function customAssetsResolverPlugin() {
         return null;
     }
 
-    function tryResolveAssetPathByModule(moduleName, filePath) {
+    function tryResolveAssetPathByModule(moduleName: string, filePath: string): string | null {
         const moduleDefinition = configResolver.getModuleDefinition(moduleName);
+        if (!moduleDefinition) {
+            return null;
+        }
         const assetPath = path.join(moduleDefinition.src, MODULE_ASSETS_PATH, filePath);
         if (fs.existsSync(assetPath)) {
             return assetPath;
@@ -32,11 +35,11 @@ export default function customAssetsResolverPlugin() {
         return null;
     }
 
-    const resolveAssetPath = (moduleName, filePath) => {
+    const resolveAssetPath = (moduleName: string, filePath: string): string | null => {
         if (!filePath.startsWith("assets/")) {
             return null;
         }
-        let assetSrc;
+        let assetSrc: string | null;
         if (moduleName === "Theme") {
             assetSrc = tryResolveAssetPathByTheme(
                 CURRENT_THEME,
@@ -58,8 +61,8 @@ export default function customAssetsResolverPlugin() {
     return {
         name: "inherit-assets-resolver",
         resolveId: {
-            order: "pre",
-            handler(id) {
+            order: "pre" as const,
+            handler(id: string): string | undefined {
                 if (!id) {
                     return;
                 }

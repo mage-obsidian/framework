@@ -10,7 +10,7 @@ export function getThemeChain(themeName: string): string[] {
     const chain: string[] = [];
     const seen = new Set<string>();
 
-    let name = themeName;
+    let name: string | null | undefined = themeName;
     while (name && themes[name] && !seen.has(name)) {
         seen.add(name);
         chain.push(name);

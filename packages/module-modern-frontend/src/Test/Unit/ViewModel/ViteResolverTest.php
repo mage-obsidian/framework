@@ -551,6 +551,18 @@ class ViteResolverTest extends TestCase
      * that renders no whitespace, and the indentation alone makes Vue reject the
      * subtree — so the markup has to arrive on one line.
      */
+    public function testServerHtmlKeepsTheSpaceBetweenInlineElementsAndPreformattedText(): void
+    {
+        $html = $this->buildResolver()->renderVueComponent(
+            'Vendor::Card',
+            [],
+            true,
+            "<p><b>Free</b> <i>shipping</i></p>\n<pre>  a\n  <b>b</b></pre>"
+        );
+
+        $this->assertStringContainsString('<p><b>Free</b> <i>shipping</i></p><pre>  a' . "\n" . '  <b>b</b></pre>', $html);
+    }
+
     public function testGetHeroIconEmitsMarkupWithoutWhitespaceBetweenTags(): void
     {
         $svg = $this->buildResolver()->getHeroIcon('check', 'outline', '20', 'h-5 w-5');

@@ -21,6 +21,7 @@ use MageObsidian\ModernFrontend\Service\Csp\PaymentPages;
 use MageObsidian\ModernFrontend\Service\EagerIslandRegistry;
 use MageObsidian\ModernFrontend\Service\IslandManifest;
 use MageObsidian\ModernFrontend\Service\Vue\PropsEncoder;
+use MageObsidian\ModernFrontend\Service\Vue\WhitespaceCondenser;
 use RuntimeException;
 
 class ViteResolver implements ArgumentInterface
@@ -282,25 +283,12 @@ class ViteResolver implements ArgumentInterface
         // the bootstrap block too — e.g. body-end drawers/toasts.
         $preload = $eager ? $this->renderEagerPreload($relativePath . '.js') : '';
 
-        $serverHtml = $this->condenseWhitespace($serverHtml);
+        $serverHtml = WhitespaceCondenser::condense($serverHtml);
         $hydrateAttr = $hydrate && $serverHtml !== '' ? ' data-hydrate' : '';
 
         return $preload . <<<HTML
             <div data-mage-island data-component="$componentAttr" data-props="$propsAttr" data-strategy="$strategy"$hydrateAttr>$serverHtml</div>
             HTML;
-    }
-
-    /**
-     * Strip the whitespace between tags that a template's indentation adds, which
-     * Vue's `whitespace: 'condense'` does not expect and would fail to hydrate.
-     *
-     * @param string $html
-     *
-     * @return string
-     */
-    private function condenseWhitespace(string $html): string
-    {
-        return preg_replace('/>\s+</', '><', trim($html)) ?? trim($html);
     }
 
     /**

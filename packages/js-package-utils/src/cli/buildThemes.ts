@@ -12,6 +12,7 @@ import path from "path";
 import chalk from "chalk";
 import configResolver from "../core/configResolver.ts";
 import preCompileMagentoFiles from "../core/preCompileMagentoFiles.ts";
+import { getThemeTsconfigPath } from "../core/preCompileFiles.ts";
 import { writeCmsBaseline } from "../core/cmsBaseline.ts";
 import runWithConcurrency from "../utils/runWithConcurrency.ts";
 import { resolveConcurrency } from "../utils/buildConcurrency.ts";
@@ -199,8 +200,7 @@ const buildThemes = async (themeNames) => {
  */
 const spawnTypecheck = (themeName) =>
     new Promise<{ themeName: string; code: number }>((resolve) => {
-        const themeDefinition = configResolver.getThemeDefinition(themeName);
-        const tsconfigPath = path.join(themeDefinition.src, "tsconfig.typecheck.json");
+        const tsconfigPath = getThemeTsconfigPath(themeName);
         const command = `vue-tsc --noEmit -p "${tsconfigPath}"`;
         const child = spawn(command, {
             shell: true,

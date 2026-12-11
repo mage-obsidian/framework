@@ -67,10 +67,19 @@ async function writeManagedConfig(outputPath, content, manages) {
     await writeToFile(outputPath, content);
 }
 
-// The theme's jsconfig.json (gitignored) so the author's editor — which opens the
-// theme sources directly — resolves the framework's `Vendor_Module::` specifiers
-// and npm packages via `paths`. Skipped silently if the theme has no src.
+function isProductionBuild(): boolean {
+    if (process.env.NODE_ENV === "production") {
+        return true;
+    }
+    return typeof configResolver.isDev === "function" && !configResolver.isDev();
+}
+
+function getThemeTsconfigPath(themeName: string): string {
+    return path.resolve(PRECOMPILED_FOLDER, themeName, "tsconfig.typecheck.json");
+}
+
 async function precompileJsconfig(themeName) {
+    if (isProductionBuild()) return;
     const themeDefinition = configResolver.getThemeDefinition(themeName);
     if (!themeDefinition?.src) return;
     const paths = await generateJsconfigPaths(themeName);
@@ -81,17 +90,10 @@ async function precompileJsconfig(themeName) {
     );
 }
 
-// The theme's tsconfig.typecheck.json (gitignored) — the assembled `vue-tsc`
-// gate. Same `paths` the build resolves through, so every `Vendor_Module::`
-// resolves and cross-module type seams are actually checked. Not named
-// `tsconfig.json`, so it never shadows the editor jsconfig.
 async function precompileTsconfig(themeName) {
     const themeDefinition = configResolver.getThemeDefinition(themeName);
     if (!themeDefinition?.src) return;
     const paths = await generateJsconfigPaths(themeName, { remap: false });
-    // The assembled file set to check: every resolved target from the literal
-    // `Vendor_Module::` keys, deduped (shorthands point at the same file). Wildcard
-    // keys (`*`, `mage-obsidian/*`) are resolution patterns, not source files.
     const files = [
         ...new Set(
             Object.entries(paths)
@@ -100,10 +102,16 @@ async function precompileTsconfig(themeName) {
         ),
     ];
     await writeManagedConfig(
-        path.join(themeDefinition.src, "tsconfig.typecheck.json"),
+        getThemeTsconfigPath(themeName),
         buildThemeTsconfig(paths, files),
         "the vue-tsc typecheck gate",
     );
 }
 
-export { precompileCss, precompileJs, precompileJsconfig, precompileTsconfig };
+export {
+    getThemeTsconfigPath,
+    precompileCss,
+    precompileJs,
+    precompileJsconfig,
+    precompileTsconfig,
+};

@@ -67,7 +67,7 @@ describe("interceptorsPlugin", () => {
             resolve: vi.fn().mockResolvedValue({ id: targetPath }),
         };
 
-        const result = await plugin.resolveId.call(context, "./target.js", "/importer.js");
+        const result = await plugin.resolveId.handler.call(context, "./target.js", "/importer.js");
 
         expect(context.resolve).toHaveBeenCalledWith("./target.js", "/importer.js", {
             skipSelf: true,
@@ -92,7 +92,7 @@ describe("interceptorsPlugin", () => {
         };
 
         const virtualId = `\0interceptor:${targetPath}`;
-        const result = await plugin.resolveId.call(context, "./target.js", virtualId);
+        const result = await plugin.resolveId.handler.call(context, "./target.js", virtualId);
 
         expect(result).toBeNull();
     });
@@ -114,6 +114,44 @@ describe("interceptorsPlugin", () => {
         const result = plugin.load.call({}, virtualId);
 
         expect(result).toBe(sourceCode);
+    });
+
+    test("should leave imports of the target with a query untouched", async () => {
+        const targetPath = "/abs/path/to/target.js";
+        mockGenerateInterceptors.mockResolvedValue({
+            "Target::Method": { targetPath, source: "export const intercepted = true;" },
+        });
+        await plugin.buildStart.call({});
+
+        const context = {
+            resolve: vi.fn().mockResolvedValue({ id: `${targetPath}?raw` }),
+        };
+
+        expect(
+            await plugin.resolveId.handler.call(context, "./target.js?raw", "/importer.js"),
+        ).toBeNull();
+    });
+
+    test("resolves before the framework's other pre resolvers", () => {
+        expect(plugin.enforce).toBe("pre");
+        expect(plugin.resolveId.order).toBe("pre");
+    });
+
+    test("should fail the build when the interceptors cannot be generated", async () => {
+        mockGenerateInterceptors.mockRejectedValue(new Error("bad interceptor"));
+
+        await expect(plugin.buildStart.call({})).rejects.toThrow("bad interceptor");
+    });
+
+    test("should fall back to the CURRENT_THEME environment variable", async () => {
+        vi.stubEnv("CURRENT_THEME", "Vendor/env-theme");
+        mockGenerateInterceptors.mockResolvedValue({});
+        const createPlugin = (await import("../../vite/interceptorsPlugin.ts")).default;
+
+        await createPlugin().buildStart.call({});
+
+        expect(mockGenerateInterceptors).toHaveBeenCalledWith("Vendor/env-theme");
+        vi.unstubAllEnvs();
     });
 
     test("should return null for unknown virtual ID", async () => {

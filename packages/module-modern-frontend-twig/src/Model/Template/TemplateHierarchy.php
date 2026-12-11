@@ -39,6 +39,12 @@ class TemplateHierarchy
 
     private const string TEMPLATES_DIR = '/templates/';
 
+    private const string BASE_AREA = 'base';
+
+    private const string VERBATIM_OPEN = '/\G\{%[-~]?\s*verbatim\s*[-~]?%\}/';
+
+    private const string VERBATIM_CLOSE = '/\{%[-~]?\s*endverbatim\s*[-~]?%\}/';
+
     /** @var array<string, string>|null Absolute module dir => Vendor_Module. */
     private ?array $modulePaths = null;
 
@@ -75,6 +81,11 @@ class TemplateHierarchy
             return $code;
         }
 
+        $references = $this->parentReferences($code);
+        if ($references === []) {
+            return $code;
+        }
+
         $canonical = $this->canonicalName($path);
         if ($canonical === null) {
             throw new LoaderError(sprintf(
@@ -96,11 +107,11 @@ class TemplateHierarchy
 
         $levelled = self::FROM_PREFIX . $target . ':' . $canonical;
 
-        return (string)preg_replace(
-            '/([\'"])' . preg_quote(self::PARENT, '/') . '\1/',
-            '$1' . $levelled . '$1',
-            $code
-        );
+        foreach (array_reverse($references, true) as $offset => $quote) {
+            $code = substr_replace($code, $quote . $levelled . $quote, $offset, strlen(self::PARENT) + 2);
+        }
+
+        return $code;
     }
 
     /**
@@ -195,10 +206,11 @@ class TemplateHierarchy
      */
     private function ownerTheme(string $path): ?ThemeInterface
     {
+        $path = $this->normalize($path);
         $theme = $this->design->getDesignTheme();
         foreach ($theme->getInheritedThemes() as $candidate) {
             $directory = $this->registrar->getPath(ComponentRegistrar::THEME, (string)$candidate->getFullPath());
-            if ($directory && str_starts_with($path, rtrim($directory, '/') . '/')) {
+            if ($directory && str_starts_with($path, $this->normalize($directory) . '/')) {
                 return $candidate;
             }
         }
@@ -217,13 +229,14 @@ class TemplateHierarchy
      */
     private function canonicalName(string $path): ?string
     {
+        $path = $this->normalize($path);
         $owner = $this->ownerTheme($path);
         if ($owner !== null) {
-            $directory = (string)$this->registrar->getPath(
+            $directory = $this->normalize((string)$this->registrar->getPath(
                 ComponentRegistrar::THEME,
                 (string)$owner->getFullPath()
-            );
-            $relative = ltrim(substr($path, strlen(rtrim($directory, '/'))), '/');
+            ));
+            $relative = ltrim(substr($path, strlen($directory)), '/');
             $separator = strpos($relative, self::TEMPLATES_DIR);
 
             return $separator === false
@@ -262,9 +275,14 @@ class TemplateHierarchy
             return null;
         }
 
-        $path = rtrim($directory, '/') . '/view/' . $this->design->getArea() . self::TEMPLATES_DIR . $file;
+        foreach (array_unique([$this->design->getArea(), self::BASE_AREA]) as $area) {
+            $path = rtrim($directory, '/') . '/view/' . $area . self::TEMPLATES_DIR . $file;
+            if (is_file($path)) {
+                return $path;
+            }
+        }
 
-        return is_file($path) ? $path : null;
+        return null;
     }
 
     /**
@@ -278,9 +296,96 @@ class TemplateHierarchy
 
         $paths = [];
         foreach ($this->registrar->getPaths(ComponentRegistrar::MODULE) as $module => $directory) {
-            $paths[rtrim($directory, '/')] = $module;
+            $paths[$this->normalize($directory)] = $module;
         }
 
         return $this->modulePaths = $paths;
+    }
+
+    private function parentReferences(string $code): array
+    {
+        $references = [];
+        $position = 0;
+
+        while (preg_match('/\{([{%#])/', $code, $match, PREG_OFFSET_CAPTURE, $position) === 1) {
+            $start = $match[0][1];
+            $kind = $match[1][0];
+
+            if ($kind === '#') {
+                $position = $this->after($code, '/#\}/', $start + 2);
+                continue;
+            }
+
+            if ($kind === '%' && preg_match(self::VERBATIM_OPEN, $code, $verbatim, 0, $start) === 1) {
+                $position = $this->after($code, self::VERBATIM_CLOSE, $start + strlen($verbatim[0]));
+                continue;
+            }
+
+            $position = $this->scanExpression($code, $start + 2, $kind === '{' ? '}}' : '%}', $references);
+        }
+
+        return $references;
+    }
+
+    private function scanExpression(string $code, int $from, string $close, array &$references): int
+    {
+        $length = strlen($code);
+        $position = $from;
+
+        while ($position < $length) {
+            $character = $code[$position];
+
+            if ($character === '\'' || $character === '"') {
+                $end = $this->stringEnd($code, $position);
+                if (substr($code, $position + 1, $end - $position - 1) === self::PARENT) {
+                    $references[$position] = $character;
+                }
+                $position = $end + 1;
+                continue;
+            }
+
+            if ($character === '#') {
+                $position = $this->after($code, '/\n|$/', $position);
+                continue;
+            }
+
+            if (substr_compare($code, $close, $position, 2) === 0) {
+                return $position + 2;
+            }
+
+            $position++;
+        }
+
+        return $length;
+    }
+
+    private function stringEnd(string $code, int $open): int
+    {
+        $length = strlen($code);
+        $quote = $code[$open];
+
+        for ($position = $open + 1; $position < $length; $position++) {
+            if ($code[$position] === '\\') {
+                $position++;
+            } elseif ($code[$position] === $quote) {
+                return $position;
+            }
+        }
+
+        return $length;
+    }
+
+    private function after(string $code, string $pattern, int $from): int
+    {
+        return preg_match($pattern, $code, $match, PREG_OFFSET_CAPTURE, $from) === 1
+            ? $match[0][1] + strlen($match[0][0])
+            : strlen($code);
+    }
+
+    private function normalize(string $path): string
+    {
+        $real = realpath($path);
+
+        return $real === false ? rtrim($path, '/') : $real;
     }
 }

@@ -16,6 +16,7 @@ use Magento\Framework\View\Design\ThemeInterface;
 use Magento\Framework\View\DesignInterface;
 use Magento\Framework\View\FileSystem as ViewFileSystem;
 use MageObsidian\ModernFrontendTwig\Model\Template\TemplateHierarchy;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Twig\Error\LoaderError;
 
@@ -73,7 +74,7 @@ class TemplateHierarchyTest extends TestCase
                 continue;
             }
             $path = $directory . '/' . $entry;
-            is_dir($path) ? $this->removeTree($path) : @unlink($path);
+            is_dir($path) && !is_link($path) ? $this->removeTree($path) : @unlink($path);
         }
         @rmdir($directory);
     }
@@ -87,8 +88,9 @@ class TemplateHierarchyTest extends TestCase
         return $theme;
     }
 
-    private function hierarchy(?ViewFileSystem $viewFileSystem = null): TemplateHierarchy
+    private function hierarchy(?ViewFileSystem $viewFileSystem = null, ?string $themesRoot = null): TemplateHierarchy
     {
+        $themesRoot ??= $this->root . '/themes';
         $base = $this->theme('frontend/Acme/base', null);
         $child = $this->theme('frontend/Acme/child', $base);
         $child->method('getInheritedThemes')->willReturn([$base, $child]);
@@ -100,8 +102,8 @@ class TemplateHierarchyTest extends TestCase
         $registrar = $this->createMock(ComponentRegistrarInterface::class);
         $registrar->method('getPath')->willReturnCallback(
             fn(string $type, string $name): ?string => match ([$type, $name]) {
-                [ComponentRegistrar::THEME, 'frontend/Acme/child'] => $this->root . '/themes/frontend/Acme/child',
-                [ComponentRegistrar::THEME, 'frontend/Acme/base'] => $this->root . '/themes/frontend/Acme/base',
+                [ComponentRegistrar::THEME, 'frontend/Acme/child'] => $themesRoot . '/frontend/Acme/child',
+                [ComponentRegistrar::THEME, 'frontend/Acme/base'] => $themesRoot . '/frontend/Acme/base',
                 [ComponentRegistrar::MODULE, 'Acme_Demo'] => $this->root . '/modules/Acme_Demo',
                 default => null,
             }
@@ -223,5 +225,95 @@ class TemplateHierarchyTest extends TestCase
         $this->assertTrue($hierarchy->isLevelled(TemplateHierarchy::FROM_PREFIX . 'module:' . self::TEMPLATE));
         $this->assertFalse($hierarchy->isLevelled(self::TEMPLATE));
         $this->assertFalse($hierarchy->isLevelled(TemplateHierarchy::PARENT));
+    }
+
+    public static function sourcesWhereTheKeywordIsNotAReference(): array
+    {
+        return [
+            'comment' => ["{# {% extends '@parent' %} #}<p>x</p>"],
+            'another string' => ["{{ \"extend '@parent' here\" }}"],
+            'escaped quote in another string' => ["{{ 'it\\'s \"@parent\"' }}"],
+            'plain text' => ["<code>'@parent'</code>"],
+            'verbatim' => ["{% verbatim %}{% extends '@parent' %}{% endverbatim %}"],
+            'inline comment' => ["{{ label # '@parent'\n }}"],
+        ];
+    }
+
+    #[DataProvider('sourcesWhereTheKeywordIsNotAReference')]
+    public function testTheKeywordOutsideAStringLiteralOfItsOwnIsLeftAlone(string $source): void
+    {
+        $hierarchy = $this->hierarchy();
+
+        $this->assertSame($source, $hierarchy->rewrite($source, $this->childPath));
+        $this->assertSame($source, $hierarchy->rewrite($source, $this->modulePath));
+    }
+
+    public function testOnlyTheReferencesOutsideCommentsAreRewritten(): void
+    {
+        $rewritten = $this->hierarchy()->rewrite(
+            "{# '@parent' #}{% extends '@parent' %}{% block b %}{{ include(\"@parent\") }}{% endblock %}",
+            $this->childPath
+        );
+
+        $levelled = TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE;
+        $this->assertSame(
+            "{# '@parent' #}{% extends '" . $levelled . "' %}{% block b %}{{ include(\"" . $levelled . "\") }}{% endblock %}",
+            $rewritten
+        );
+    }
+
+    public function testWhitespaceControlDelimitersAreRecognised(): void
+    {
+        $rewritten = $this->hierarchy()->rewrite("{%- extends '@parent' -%}", $this->childPath);
+
+        $this->assertSame(
+            "{%- extends '" . TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE . "' -%}",
+            $rewritten
+        );
+    }
+
+    public function testResolvingAModuleTargetFallsBackToTheBaseArea(): void
+    {
+        $basePath = $this->write('modules/Acme_Demo/view/base/templates/html/shared.twig', 'base area');
+        $name = TemplateHierarchy::FROM_PREFIX . TemplateHierarchy::MODULE_TARGET . ':Acme_Demo::html/shared.twig';
+
+        $this->assertSame($basePath, $this->hierarchy()->resolveLevelled($name));
+    }
+
+    public function testTheAreaCopyOfAModuleTemplateWinsOverTheBaseArea(): void
+    {
+        $this->write('modules/Acme_Demo/view/base/templates/html/x.twig', 'base area');
+        $name = TemplateHierarchy::FROM_PREFIX . TemplateHierarchy::MODULE_TARGET . ':' . self::TEMPLATE;
+
+        $this->assertSame($this->modulePath, $this->hierarchy()->resolveLevelled($name));
+    }
+
+    public function testATemplateReadThroughASymlinkIsMatchedToItsTheme(): void
+    {
+        $link = $this->root . '/linked-themes';
+        symlink($this->root . '/themes', $link);
+
+        $rewritten = $this->hierarchy()->rewrite(
+            "{% extends '@parent' %}",
+            $link . '/frontend/Acme/child/Acme_Demo/templates/html/x.twig'
+        );
+
+        $this->assertSame(
+            "{% extends '" . TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE . "' %}",
+            $rewritten
+        );
+    }
+
+    public function testAThemeRegisteredThroughASymlinkIsMatchedToItsTemplates(): void
+    {
+        $link = $this->root . '/linked-themes';
+        symlink($this->root . '/themes', $link);
+
+        $rewritten = $this->hierarchy(null, $link)->rewrite("{% extends '@parent' %}", $this->childPath);
+
+        $this->assertSame(
+            "{% extends '" . TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE . "' %}",
+            $rewritten
+        );
     }
 }

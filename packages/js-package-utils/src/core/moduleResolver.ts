@@ -58,46 +58,80 @@ const precompiledFileCache = new Map<string, { mtimeMs: number; data: FileMap }>
 
 async function getAllJsVueFilesFromActiveModules(): Promise<FileMap> {
     const { defaultFoldersToMap } = getContractSettings();
+    const entries = configResolver.getModulesConfigArray();
+    const moduleMaps = await Promise.all(
+        entries.map(([moduleName, moduleConfig]) =>
+            getFilesFromFolders(
+                moduleName,
+                path.resolve(moduleConfig.src, MODULE_WEB_PATH),
+                defaultFoldersToMap,
+            ),
+        ),
+    );
     const result: FileMap = {};
-    for (const entry of configResolver.getModulesConfigArray()) {
-        const [moduleName, moduleConfig] = entry;
-        const moduleResult = await getFilesFromFolders(
-            moduleName,
-            path.resolve(moduleConfig.src, MODULE_WEB_PATH),
-            defaultFoldersToMap,
-        );
+    for (const moduleResult of moduleMaps) {
         Object.assign(result, moduleResult);
     }
     return result;
 }
 
+async function listPresentEnabledModules(
+    themeSrc: string,
+    enabledModulesIndex: ReadonlySet<string>,
+): Promise<string[]> {
+    let entries: fs.Dirent[];
+    try {
+        entries = await fs.promises.readdir(themeSrc, { withFileTypes: true });
+    } catch {
+        return [];
+    }
+    const present: string[] = [];
+    for (const entry of entries) {
+        if (
+            (entry.isDirectory() || entry.isSymbolicLink()) &&
+            enabledModulesIndex.has(entry.name)
+        ) {
+            present.push(entry.name);
+        }
+    }
+    return present;
+}
+
 async function getAllJsVueFilesFromTheme(themeName: string): Promise<FileMap> {
     const { defaultFoldersToMap } = getContractSettings();
-    let result: FileMap = {};
+    const contract = configResolver.getMagentoConfig();
+    const enabledModulesIndex = new Set(configResolver.getAllMagentoModulesEnabled());
+    const themeChain = getThemeChainFromRoot(themeName);
 
-    for (const name of getThemeChainFromRoot(themeName)) {
-        const theme = configResolver.getMagentoConfig().themes[name];
+    const perThemeMaps = await Promise.all(
+        themeChain.map(async (name): Promise<FileMap[]> => {
+            const theme = contract.themes[name];
+            if (!theme) return [];
 
-        for (const moduleName of configResolver.getAllMagentoModulesEnabled()) {
-            const modulePath = path.resolve(theme.src, moduleName, THEME_MODULE_WEB_PATH);
-            const moduleResult = await getFilesFromFolders(
-                moduleName,
-                modulePath,
+            const presentModules = await listPresentEnabledModules(theme.src, enabledModulesIndex);
+            const moduleScans = presentModules.map((moduleName) =>
+                getFilesFromFolders(
+                    moduleName,
+                    path.resolve(theme.src, moduleName, THEME_MODULE_WEB_PATH),
+                    defaultFoldersToMap,
+                ),
+            );
+            const themeFilesScan = getFilesFromFolders(
+                contract.THEME_FILES_PATH,
+                path.resolve(theme.src, THEME_MODULE_WEB_PATH),
                 defaultFoldersToMap,
             );
-            if (moduleResult) {
-                result = deepmerge(result, moduleResult);
-            }
+
+            return Promise.all([...moduleScans, themeFilesScan]);
+        }),
+    );
+
+    const result: FileMap = {};
+    for (const themeMaps of perThemeMaps) {
+        for (const map of themeMaps) {
+            Object.assign(result, map);
         }
-
-        const moduleResult = await getFilesFromFolders(
-            configResolver.getMagentoConfig().THEME_FILES_PATH,
-            path.resolve(theme.src, THEME_MODULE_WEB_PATH),
-            defaultFoldersToMap,
-        );
-        result = deepmerge(result, moduleResult);
     }
-
     return result;
 }
 
@@ -125,9 +159,11 @@ async function getAllJsVueFilesWithInheritance(themeName?: string): Promise<File
     if (cached) {
         return cached;
     }
-    const allJsVueFilesFromModules = await getAllJsVueFilesFromActiveModules();
-    const allJsVueFilesFromThemes = await getAllJsVueFilesFromTheme(resolvedTheme);
-    const merged = deepmerge(allJsVueFilesFromModules, allJsVueFilesFromThemes);
+    const [allJsVueFilesFromModules, allJsVueFilesFromThemes] = await Promise.all([
+        getAllJsVueFilesFromActiveModules(),
+        getAllJsVueFilesFromTheme(resolvedTheme),
+    ]);
+    const merged: FileMap = { ...allJsVueFilesFromModules, ...allJsVueFilesFromThemes };
     cachedModulesByTheme.set(key, merged);
     return merged;
 }
@@ -199,13 +235,12 @@ async function getModuleConfigByThemeConfig(
     }
     if (!themeConfig) return null;
     const modules = configResolver.getAllMagentoModulesEnabled();
-    let modulesConfig: ModuleConfig = {};
+    const resolvedConfigs = (
+        await Promise.all(modules.map((moduleName) => resolveModuleConfig(moduleName, themeName)))
+    ).filter((config): config is ModuleConfig => config !== null);
 
-    for (const moduleName of modules) {
-        const moduleConfig = await resolveModuleConfig(moduleName, themeName);
-        if (!moduleConfig) continue;
-        modulesConfig = deepmerge(modulesConfig, moduleConfig);
-    }
+    const modulesConfig: ModuleConfig =
+        resolvedConfigs.length === 0 ? {} : deepmerge.all<ModuleConfig>(resolvedConfigs);
 
     moduleConfigByThemeCache.set(key, modulesConfig);
     return modulesConfig;

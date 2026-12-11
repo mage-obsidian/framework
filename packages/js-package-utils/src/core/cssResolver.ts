@@ -81,18 +81,16 @@ function resolveModuleCssSourcePath(moduleName: string, themeName: string): stri
     return moduleConfigSourcePath;
 }
 
-async function getThemeTemplateSources(themeName: string): Promise<string> {
-    let sources = "";
-    for (const name of getThemeChainFromRoot(themeName)) {
-        sources += `@source "${configResolver.getThemeDefinition(name).src}";\n`;
-    }
-    return sources;
+function getThemeTemplateSourcePaths(themeName: string): string[] {
+    return getThemeChainFromRoot(themeName).map(
+        (name) => configResolver.getThemeDefinition(name).src,
+    );
 }
 
-async function getScanExclusions(
-    themeName: string,
-): Promise<{ ignoreAllModules: boolean; excludedModules: Set<string> }> {
-    const themeConfig = await themeResolver.getThemeConfig(themeName);
+function getScanExclusionsFromConfig(themeConfig: ThemeConfig | null): {
+    ignoreAllModules: boolean;
+    excludedModules: Set<string>;
+} {
     const ignored = themeConfig?.ignoredTailwindConfigFromModules;
     return {
         ignoreAllModules: ignored === "all",
@@ -100,52 +98,121 @@ async function getScanExclusions(
     };
 }
 
-async function getTemplateSources(themeName: string): Promise<string> {
-    const { ignoreAllModules, excludedModules } = await getScanExclusions(themeName);
-    let sources = "";
+async function pathExists(targetPath: string): Promise<boolean> {
+    try {
+        await fs.access(targetPath);
+        return true;
+    } catch {
+        return false;
+    }
+}
 
-    if (!ignoreAllModules) {
-        for (const [moduleName, moduleConfig] of configResolver.getModulesConfigArray()) {
-            if (excludedModules.has(moduleName)) continue;
-            const templatesDir = path.join(moduleConfig.src, MODULE_TEMPLATES_PATH);
-            try {
-                await fs.access(templatesDir);
-                sources += `@source "${templatesDir}";\n`;
-            } catch {
-                // module ships no frontend templates
-            }
+function toDirectoryPrefixes(directoryPaths: readonly string[]): {
+    exact: Set<string>;
+    prefixes: string[];
+} {
+    const exact = new Set<string>();
+    const prefixes: string[] = [];
+    for (const dir of directoryPaths) {
+        const normalized = path.resolve(dir);
+        if (exact.has(normalized)) continue;
+        exact.add(normalized);
+        prefixes.push(normalized.endsWith(path.sep) ? normalized : `${normalized}${path.sep}`);
+    }
+    return { exact, prefixes };
+}
+
+function isCoveredByDirectories(
+    filePath: string,
+    dirs: { exact: ReadonlySet<string>; prefixes: readonly string[] },
+): boolean {
+    const normalizedFile = path.resolve(filePath);
+    if (dirs.exact.has(normalizedFile)) return true;
+    for (const prefix of dirs.prefixes) {
+        if (normalizedFile.startsWith(prefix)) {
+            return true;
         }
     }
-
-    sources += await getThemeTemplateSources(themeName);
-    sources += await getCmsContentSource(themeName);
-    return sources;
+    return false;
 }
 
-async function getCmsContentSource(themeName: string): Promise<string> {
-    const themeConfig = await themeResolver.getThemeConfig(themeName);
-    if (themeConfig?.scanCmsContent === false) return "";
-
-    try {
-        await fs.access(CMS_CONTENT_DIR);
-    } catch {
-        return "";
+function deduplicatePaths(paths: readonly string[]): string[] {
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const entry of paths) {
+        const normalized = path.resolve(entry);
+        if (seen.has(normalized)) continue;
+        seen.add(normalized);
+        unique.push(entry);
     }
-    return `@source "${CMS_CONTENT_DIR}";\n`;
+    return unique;
 }
 
-async function getVueComponentsSource(themeName: string): Promise<string> {
-    const { ignoreAllModules, excludedModules } = await getScanExclusions(themeName);
+function formatSources(paths: readonly string[]): string {
+    return paths.map((entry) => `@source "${entry}";\n`).join("");
+}
+
+async function getCmsContentSourcePath(themeConfig: ThemeConfig | null): Promise<string | null> {
+    if (themeConfig?.scanCmsContent === false) return null;
+    return (await pathExists(CMS_CONTENT_DIR)) ? CMS_CONTENT_DIR : null;
+}
+
+async function getTemplateSourcePaths(
+    themeName: string,
+    themeConfig: ThemeConfig | null,
+): Promise<string[]> {
+    const { ignoreAllModules, excludedModules } = getScanExclusionsFromConfig(themeConfig);
+
+    const moduleTemplateDirsPromise = ignoreAllModules
+        ? Promise.resolve<string[]>([])
+        : Promise.all(
+              configResolver
+                  .getModulesConfigArray()
+                  .filter(([moduleName]) => !excludedModules.has(moduleName))
+                  .map(async ([, moduleConfig]): Promise<string | null> => {
+                      const templatesDir = path.join(moduleConfig.src, MODULE_TEMPLATES_PATH);
+                      return (await pathExists(templatesDir)) ? templatesDir : null;
+                  }),
+          ).then((dirs) => dirs.filter((dir): dir is string => dir !== null));
+
+    const [moduleTemplateDirs, cmsPath] = await Promise.all([
+        moduleTemplateDirsPromise,
+        getCmsContentSourcePath(themeConfig),
+    ]);
+
+    const themePaths = getThemeTemplateSourcePaths(themeName);
+    const allPaths = [...moduleTemplateDirs, ...themePaths];
+    if (cmsPath) {
+        allPaths.push(cmsPath);
+    }
+    return deduplicatePaths(allPaths);
+}
+
+async function getTemplateSources(themeName: string): Promise<string> {
+    const themeConfig = await themeResolver.getThemeConfig(themeName);
+    const paths = await getTemplateSourcePaths(themeName, themeConfig);
+    return formatSources(paths);
+}
+
+async function getVueComponentSourcePaths(
+    themeName: string,
+    themeConfig: ThemeConfig | null,
+    directorySources: readonly string[],
+): Promise<string[]> {
+    const { ignoreAllModules, excludedModules } = getScanExclusionsFromConfig(themeConfig);
     const vueComponents = await getAllJsVueFilesWithInheritanceCached(themeName);
-    const vueComponentSources = Object.entries(vueComponents)
+    const dirIndex = toDirectoryPrefixes(directorySources);
+    const filteredPaths = Object.entries(vueComponents)
         .filter(([key]) => {
             const owner = key.split("/")[0];
             if (owner === "Theme") return true;
             if (ignoreAllModules) return false;
             return !excludedModules.has(owner);
         })
-        .map(([, url]) => `@source "${url}";\n`);
-    return vueComponentSources.join("");
+        .map(([, url]) => url)
+        .filter((url) => !isCoveredByDirectories(url, dirIndex));
+
+    return deduplicatePaths(filteredPaths);
 }
 
 async function getCssImports(themeName: string): Promise<string> {
@@ -155,27 +222,31 @@ async function getCssImports(themeName: string): Promise<string> {
     );
     const modulesConfig = configResolver.getModulesConfigArray();
 
-    const cssSource = await getVueComponentsSource(themeName);
-    let cssImports = "";
+    const templateSourcePaths = await getTemplateSourcePaths(themeName, themeConfig);
 
-    if (themeConfig?.ignoredCssFromModules !== "all") {
-        for (const [moduleName] of modulesConfig) {
-            if (excludedModules.has(moduleName)) continue;
+    const moduleImportsPromise =
+        themeConfig?.ignoredCssFromModules === "all"
+            ? Promise.resolve<string[]>([])
+            : Promise.all(
+                  modulesConfig
+                      .filter(([moduleName]) => !excludedModules.has(moduleName))
+                      .map(async ([moduleName]): Promise<string | null> => {
+                          const filePath = resolveModuleCssSourcePath(moduleName, themeName);
+                          return (await pathExists(filePath)) ? `@import "${filePath}";\n` : null;
+                      }),
+              ).then((entries) => entries.filter((entry): entry is string => entry !== null));
 
-            const filePath = resolveModuleCssSourcePath(moduleName, themeName);
-            try {
-                await fs.access(filePath);
-                cssImports += `@import "${filePath}";\n`;
-            } catch {
-                // ignore if file doesn't exist
-            }
-        }
-    }
+    const [vueComponentPaths, moduleImports, themeImports] = await Promise.all([
+        getVueComponentSourcePaths(themeName, themeConfig, templateSourcePaths),
+        moduleImportsPromise,
+        getThemeImports(themeName, themeConfig),
+    ]);
 
-    cssImports += await getThemeImports(themeName, themeConfig);
-
-    const templateSources = await getTemplateSources(themeName);
-    return `${LAYER_ORDER}${cssSource}${templateSources}\n${cssImports}`;
+    const allSources = formatSources(
+        deduplicatePaths([...vueComponentPaths, ...templateSourcePaths]),
+    );
+    const cssImports = `${moduleImports.join("")}${themeImports}`;
+    return `${LAYER_ORDER}${allSources}\n${cssImports}`;
 }
 
 export default getCssImports;

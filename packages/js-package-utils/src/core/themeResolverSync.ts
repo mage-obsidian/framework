@@ -2,15 +2,42 @@
 //
 // SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
-import path from "path";
-import fs from "fs";
+import path from "node:path";
+import fs from "node:fs";
+import { pathToFileURL } from "node:url";
 import deepmerge from "deepmerge";
 import { THEME_MODULE_WEB_PATH } from "../config/default.ts";
 import configResolver from "./configResolver.ts";
 import { getThemeChain } from "./themeChain.ts";
 
-const themeConfigCache = new Map();
-const themeConfigPlainCache = new Map();
+interface ThemeConfig {
+    includeCssSourceFromParentThemes?: boolean;
+    ignoredCssFromModules?: string[] | "all";
+    ignoredTailwindConfigFromModules?: string[] | "all";
+    exposeNpmPackages?: Array<{ package: string; exposePath: string }>;
+    scanCmsContent?: boolean;
+    vue?: {
+        runtimeOnly?: boolean;
+        [key: string]: unknown;
+    };
+    [key: string]: unknown;
+}
+
+interface PlainCacheEntry {
+    configPath: string;
+    mtimeMs: number;
+    config: ThemeConfig;
+}
+
+interface ThemeCacheEntry {
+    signature: string;
+    chain: string[];
+    config: ThemeConfig;
+}
+
+const themeConfigCache = new Map<string, ThemeCacheEntry>();
+const themeConfigPlainCache = new Map<string, PlainCacheEntry>();
+let cacheGeneration = 0;
 
 function getThemeConfigPath(themeSrc) {
     return path.join(
@@ -20,46 +47,101 @@ function getThemeConfigPath(themeSrc) {
     );
 }
 
-async function loadThemeConfig(themeDefinition, themeName) {
+function statMtime(filePath: string): number | null {
+    try {
+        return fs.statSync(filePath).mtimeMs;
+    } catch {
+        return null;
+    }
+}
+
+function buildCacheSignature(themes, chain: string[]): string {
+    const contractHash =
+        typeof configResolver.getContractHash === "function"
+            ? configResolver.getContractHash()
+            : "";
+    const parts = [String(cacheGeneration), contractHash];
+    for (const name of chain) {
+        const def = themes[name];
+        const configPath = def?.src ? getThemeConfigPath(def.src) : "";
+        const mtime = configPath ? (statMtime(configPath) ?? "missing") : "missing";
+        parts.push(`${name}\0${configPath}\0${mtime}`);
+    }
+    return parts.join("\n");
+}
+
+async function loadThemeConfig(themeDefinition, themeName): Promise<ThemeConfig | null> {
     if (!themeDefinition) return null;
-    if (themeConfigPlainCache.has(themeName)) return themeConfigPlainCache.get(themeName);
 
     const configPath = getThemeConfigPath(themeDefinition.src);
-    if (!fs.existsSync(configPath)) return {};
+    const mtimeMs = statMtime(configPath);
+    if (mtimeMs === null) {
+        themeConfigPlainCache.delete(themeName);
+        return {};
+    }
+
+    const cached = themeConfigPlainCache.get(themeName);
+    if (cached && cached.configPath === configPath && cached.mtimeMs === mtimeMs) {
+        return deepmerge<ThemeConfig>({}, cached.config);
+    }
 
     try {
-        let themeConfig = await import(pathToFileUrl(configPath));
-        themeConfig = themeConfig.default ?? themeConfig;
+        const moduleUrl = `${pathToFileURL(path.resolve(configPath)).href}?mtime=${mtimeMs}&v=${cacheGeneration}`;
+        const imported = await import(moduleUrl);
+        const themeConfig: ThemeConfig = imported.default ?? imported;
 
-        themeConfigPlainCache.set(themeName, themeConfig);
-        return deepmerge({}, themeConfig);
+        themeConfigPlainCache.set(themeName, { configPath, mtimeMs, config: themeConfig });
+        return deepmerge<ThemeConfig>({}, themeConfig);
     } catch (error) {
         console.error(`Failed to load configuration for theme "${themeName}":`, error.message);
         return null;
     }
 }
 
-function pathToFileUrl(filePath) {
-    const resolvedPath = path.resolve(filePath);
-    const fileUrl = new URL(`file://${resolvedPath}`);
-    return fileUrl.href;
+export function invalidateTheme(themeName?: string): void {
+    cacheGeneration++;
+    if (!themeName) {
+        themeConfigCache.clear();
+        themeConfigPlainCache.clear();
+        return;
+    }
+
+    const themes = configResolver.getMagentoConfig()?.themes;
+    const chain = themes?.[themeName] ? getThemeChain(themeName) : [themeName];
+    for (const name of chain) {
+        themeConfigPlainCache.delete(name);
+    }
+
+    for (const [cachedTheme, entry] of themeConfigCache.entries()) {
+        if (cachedTheme === themeName || entry.chain.includes(themeName)) {
+            themeConfigCache.delete(cachedTheme);
+        }
+    }
 }
 
-export async function getThemeConfig(themeName) {
-    if (themeConfigCache.has(themeName)) return themeConfigCache.get(themeName);
-
+export async function getThemeConfig(themeName): Promise<ThemeConfig | null> {
     const themes = configResolver.getMagentoConfig().themes;
     const themeDefinition = themes[themeName];
-    if (!themeDefinition) return null;
+    if (!themeDefinition) {
+        themeConfigCache.delete(themeName);
+        return null;
+    }
+
+    const chain = getThemeChain(themeName);
+    const signature = buildCacheSignature(themes, chain);
+    const cached = themeConfigCache.get(themeName);
+    if (cached && cached.signature === signature) {
+        return cached.config;
+    }
 
     let themeConfig = await loadThemeConfig(themeDefinition, themeName);
     if (!themeConfig) return null;
 
     const includeCssSourceFromParentThemes = themeConfig.includeCssSourceFromParentThemes ?? true;
 
-    for (const name of getThemeChain(themeName).slice(1)) {
+    for (const name of chain.slice(1)) {
         const ancestorConfig = await loadThemeConfig(themes[name], name);
-        themeConfig = deepmerge(ancestorConfig || {}, themeConfig);
+        themeConfig = deepmerge<ThemeConfig>(ancestorConfig || {}, themeConfig);
     }
 
     themeConfig.includeCssSourceFromParentThemes = includeCssSourceFromParentThemes;
@@ -68,10 +150,11 @@ export async function getThemeConfig(themeName) {
     themeConfig.vue ??= {};
     themeConfig.vue.runtimeOnly ??= false;
 
-    themeConfigCache.set(themeName, themeConfig);
+    themeConfigCache.set(themeName, { signature, chain, config: themeConfig });
     return themeConfig;
 }
 
 export default {
     getThemeConfig,
+    invalidateTheme,
 };

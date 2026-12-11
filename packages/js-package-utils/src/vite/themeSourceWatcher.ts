@@ -6,18 +6,25 @@ import path from "node:path";
 import configResolver from "../core/configResolver.ts";
 import generateInterceptors from "../core/generateInterceptors.ts";
 import moduleResolver from "../core/moduleResolver.ts";
-import { precompileJs, precompileJsconfig, precompileTsconfig } from "../core/preCompileFiles.ts";
+import themeResolver from "../core/themeResolverSync.ts";
+import {
+    precompileCss,
+    precompileJs,
+    precompileJsconfig,
+    precompileTsconfig,
+} from "../core/preCompileFiles.ts";
 import { MODULE_WEB_PATH } from "../config/default.ts";
 
 const SOURCE_EXT = /\.(vue|ts|js)$/;
-// Build output and engine scratch live under the watched trees but are not
-// authored sources — reacting to them would loop (we write them ourselves).
+const CSS_EXT = /\.css$/;
 const IGNORED = /[/\\](generated|\.precompiled|node_modules)[/\\]/;
 const DEBOUNCE_MS = 150;
 
-// The source roots whose structure feeds the inheritance map: every opted-in
-// module's web dir plus the theme and its parent chain. Adding/removing a
-// `.vue`/`.ts`/`.js` under these changes what `Vendor_Module::` can resolve.
+function isThemeConfigFile(file: string): boolean {
+    const configFile = configResolver.getMagentoConfig().THEME_CONFIG_FILE ?? "theme.config.js";
+    return path.basename(file) === configFile;
+}
+
 function collectWatchDirs(themeName) {
     const dirs = new Set();
     for (const [, definition] of configResolver.getModulesConfigArray()) {
@@ -34,16 +41,6 @@ function collectWatchDirs(themeName) {
     return [...dirs];
 }
 
-/**
- * Dev-only plugin that keeps `Vendor_Module::` resolution live. Precompile runs
- * once at server start and is cached by contract hash; adding or removing a
- * component/js source changes neither, so without this the new file is invisible
- * to both the runtime resolver and the editor jsconfig until a restart. On a
- * structural change we drop the theme cache, rewrite the persisted inheritance
- * map (runtime) and regenerate the theme jsconfig (editor). Writes are
- * idempotent, so the burst of events when the watch dirs are first scanned
- * collapses to a single no-op.
- */
 export default function themeSourceWatcher(themeName) {
     return {
         name: "mage-obsidian:theme-source-watcher",
@@ -55,31 +52,51 @@ export default function themeSourceWatcher(themeName) {
 
             let timer = null;
             let running = false;
-            let queued = false;
+            let pendingJs = false;
+            let pendingCss = false;
+            let pendingThemeConfig = false;
 
             const regenerate = async () => {
                 if (running) {
-                    queued = true;
+                    return;
+                }
+                const doJs = pendingJs;
+                const doCss = pendingCss;
+                const doThemeConfig = pendingThemeConfig;
+                pendingJs = false;
+                pendingCss = false;
+                pendingThemeConfig = false;
+                if (!doJs && !doCss && !doThemeConfig) {
                     return;
                 }
                 running = true;
                 try {
-                    moduleResolver.invalidateTheme(themeName);
-                    generateInterceptors.invalidateTheme(themeName);
-                    await precompileJs(themeName);
-                    await precompileJsconfig(themeName);
-                    await precompileTsconfig(themeName);
-                    server.config.logger.info(
-                        `[mage-obsidian] sources changed — refreshed ${themeName} import resolution`,
-                    );
+                    if (doThemeConfig || doJs) {
+                        themeResolver.invalidateTheme(themeName);
+                    }
+                    if (doJs) {
+                        moduleResolver.invalidateTheme(themeName);
+                        generateInterceptors.invalidateTheme(themeName);
+                        await precompileJs(themeName);
+                        await precompileCss(themeName);
+                        await precompileJsconfig(themeName);
+                        await precompileTsconfig(themeName);
+                        server.config.logger.info(
+                            `[mage-obsidian] sources changed — refreshed ${themeName} import resolution`,
+                        );
+                    } else if (doCss) {
+                        await precompileCss(themeName);
+                        server.config.logger.info(
+                            `[mage-obsidian] styles changed — refreshed ${themeName} CSS imports`,
+                        );
+                    }
                 } catch (error) {
                     server.config.logger.error(
                         `[mage-obsidian] failed to refresh import resolution: ${error?.message ?? error}`,
                     );
                 } finally {
                     running = false;
-                    if (queued) {
-                        queued = false;
+                    if (pendingJs || pendingCss || pendingThemeConfig) {
                         schedule();
                     }
                 }
@@ -90,13 +107,33 @@ export default function themeSourceWatcher(themeName) {
                 timer = setTimeout(regenerate, DEBOUNCE_MS);
             };
 
-            const onChange = (file) => {
-                if (!SOURCE_EXT.test(file) || IGNORED.test(file)) return;
-                schedule();
+            const onStructuralChange = (file) => {
+                if (IGNORED.test(file)) return;
+                if (SOURCE_EXT.test(file)) {
+                    pendingJs = true;
+                    pendingCss = true;
+                    if (isThemeConfigFile(file)) {
+                        pendingThemeConfig = true;
+                    }
+                    schedule();
+                } else if (CSS_EXT.test(file)) {
+                    pendingCss = true;
+                    schedule();
+                }
             };
 
-            server.watcher.on("add", onChange);
-            server.watcher.on("unlink", onChange);
+            const onFileChange = (file) => {
+                if (IGNORED.test(file)) return;
+                if (isThemeConfigFile(file)) {
+                    pendingThemeConfig = true;
+                    pendingCss = true;
+                    schedule();
+                }
+            };
+
+            server.watcher.on("add", onStructuralChange);
+            server.watcher.on("unlink", onStructuralChange);
+            server.watcher.on("change", onFileChange);
         },
     };
 }

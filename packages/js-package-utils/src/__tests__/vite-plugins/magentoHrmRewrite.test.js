@@ -76,4 +76,64 @@ describe("handle-magento-routes-middleware", () => {
 
         expect(res.headers["Content-Type"]).toBe("text/css");
     });
+
+    test("does not collide when one component name is a prefix of another", async () => {
+        const server = await withComponents(() => ({
+            "Vendor_Module/js/cart": "/abs/js/cart.js",
+            "Vendor_Module/js/cart-item": "/abs/js/cart-item.js",
+        }));
+
+        expect(server.run("/Vendor_Module/js/cart-item.js").req.url).toBe(
+            "/@fs/abs/js/cart-item.js",
+        );
+        expect(server.run("/Vendor_Module/js/cart.js").req.url).toBe("/@fs/abs/js/cart.js");
+    });
+
+    test("does not match a prefix key when the longer sibling is absent", async () => {
+        const server = await withComponents(() => ({
+            "Vendor_Module/js/cart": "/abs/js/cart.js",
+        }));
+
+        const { req } = server.run("/Vendor_Module/js/cart-item.js");
+
+        expect(req.url).toBe("/Vendor_Module/js/cart-item.js");
+    });
+
+    test("enforces path segment boundaries and ignores nested paths", async () => {
+        const server = await withComponents(() => ({
+            "Vendor_Module/js/cart": "/abs/js/cart.js",
+        }));
+
+        expect(server.run("/OtherVendor_Module/js/cart.js").req.url).toBe(
+            "/OtherVendor_Module/js/cart.js",
+        );
+        expect(server.run("/Vendor_Module/js/cart/sub.js").req.url).toBe(
+            "/Vendor_Module/js/cart/sub.js",
+        );
+    });
+
+    test("matches prefixed static urls and preserves query parameters", async () => {
+        const server = await withComponents(() => ({
+            "Vendor_Module/js/cart": "/abs/js/cart.js",
+            "Vendor_Module/js/cart-item": "/abs/js/cart-item.js",
+        }));
+
+        const { req } = server.run(
+            "/static/version1/frontend/Vendor/theme/en_US/vite_generated/Vendor_Module/js/cart-item.js?import&t=42",
+        );
+
+        expect(req.url).toBe("/@fs/abs/js/cart-item.js?import&t=42");
+    });
+
+    test("distinguishes lib/vue from lib/vue-router", async () => {
+        const server = await withComponents(() => ({
+            "lib/vue": ".precompiled/Vendor/theme/precompiled.js",
+            "lib/vue-router": "/abs/node_modules/vue-router/dist/vue-router.mjs",
+        }));
+
+        expect(server.run("/lib/vue-router.js").req.url).toBe(
+            "/@fs/abs/node_modules/vue-router/dist/vue-router.mjs",
+        );
+        expect(server.run("/lib/vue.js").req.url).toBe("/.precompiled/Vendor/theme/precompiled.js");
+    });
 });

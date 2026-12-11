@@ -20,7 +20,9 @@ use MageObsidian\ModernFrontend\Service\EagerIslandRegistry;
 use MageObsidian\ModernFrontend\Service\IslandManifest;
 use MageObsidian\ModernFrontend\ViewModel\ViteResolver;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 
 /**
@@ -36,11 +38,14 @@ class ViteResolverTest extends TestCase
     /** Drives the IslandManifest mock used by buildResolver(). */
     private array $preloadFiles = [];
 
+    private LoggerInterface&MockObject $logger;
+
     protected function setUp(): void
     {
         $this->eagerIslandRegistry = new EagerIslandRegistry();
         $this->preloadFiles = [];
         $this->integrity = [];
+        $this->logger = $this->createMock(LoggerInterface::class);
     }
 
     private const PAYMENT_ACTION = 'checkout_index_index';
@@ -79,7 +84,8 @@ class ViteResolverTest extends TestCase
             $locale,
             $this->eagerIslandRegistry,
             $islandManifest,
-            $this->paymentPages(self::PAYMENT_ACTION)
+            $this->paymentPages(self::PAYMENT_ACTION),
+            $this->logger
         );
     }
 
@@ -138,7 +144,8 @@ class ViteResolverTest extends TestCase
             $locale,
             $this->eagerIslandRegistry,
             $this->createMock(IslandManifest::class),
-            $this->paymentPages()
+            $this->paymentPages(),
+            $this->logger
         ))->getViteFileUrl('lib/vue');
 
         $this->assertStringNotContainsString("\n", $url);
@@ -266,7 +273,8 @@ class ViteResolverTest extends TestCase
             $this->createStub(LocaleResolver::class),
             $this->eagerIslandRegistry,
             $islandManifest,
-            $this->paymentPages(self::PAYMENT_ACTION)
+            $this->paymentPages(self::PAYMENT_ACTION),
+            $this->logger
         );
 
         $this->assertSame([], $resolver->getImportMapIntegrity());
@@ -537,12 +545,12 @@ class ViteResolverTest extends TestCase
 
     public function testGetHeroIconInlinesSvgWithNamespaceAndUseHref(): void
     {
-        $svg = $this->buildResolver()->getHeroIcon('check', 'outline', '20');
+        $svg = $this->buildResolver()->getHeroIcon('check', 'outline', '24');
 
         $this->assertStringContainsString('xmlns="http://www.w3.org/2000/svg"', $svg);
-        $this->assertStringContainsString('width="20" height="20"', $svg);
+        $this->assertStringContainsString('width="24" height="24"', $svg);
         $this->assertStringContainsString(
-            '/static/MageObsidian_ModernFrontend::assets/@heroicons/20/outline/check.svg#icon',
+            '/static/MageObsidian_ModernFrontend::assets/@heroicons/24/outline/check.svg#icon',
             $svg
         );
     }
@@ -563,15 +571,37 @@ class ViteResolverTest extends TestCase
             'unknown set' => ['check', '../solid', '24'],
             'attribute breakout in the size' => ['check', 'solid', '24" onload="alert(1)'],
             'unsupported size' => ['check', 'solid', '32'],
+            'outline set at a size that only ships solid' => ['check', 'outline', '20'],
         ];
     }
 
     #[DataProvider('invalidIcons')]
-    public function testGetHeroIconRejectsAnythingOutsideTheIconSet(string $name, string $set, string $size): void
-    {
-        $this->expectException(InvalidArgumentException::class);
+    public function testGetHeroIconRendersNothingAndWarnsForAnythingOutsideTheIconSet(
+        string $name,
+        string $set,
+        string $size
+    ): void {
+        $this->logger->expects($this->once())
+            ->method('warning')
+            ->with($this->stringStartsWith('MageObsidian: hero icon not rendered: '));
 
-        $this->buildResolver()->getHeroIcon($name, $set, $size);
+        $this->assertSame('', $this->buildResolver()->getHeroIcon($name, $set, $size));
+    }
+
+    public function testGetHeroIconAcceptsExactlyTheSizeAndSetCombinationsShippedOnDisk(): void
+    {
+        $iconsDir = __DIR__ . '/../../../view/frontend/web/assets/@heroicons';
+        $resolver = $this->buildResolver();
+
+        foreach (['16', '20', '24'] as $size) {
+            foreach ([ViteResolver::ICON_SET_SOLID, ViteResolver::ICON_SET_OUTLINE] as $set) {
+                $this->assertSame(
+                    is_dir($iconsDir . '/' . $size . '/' . $set),
+                    $resolver->getHeroIcon('check', $set, $size) !== '',
+                    $size . '/' . $set
+                );
+            }
+        }
     }
 
     public function testGetHeroIconAcceptsANameThatAlreadyCarriesTheSvgExtension(): void
@@ -595,7 +625,7 @@ class ViteResolverTest extends TestCase
 
     public function testGetHeroIconEmitsMarkupWithoutWhitespaceBetweenTags(): void
     {
-        $svg = $this->buildResolver()->getHeroIcon('check', 'outline', '20', 'h-5 w-5');
+        $svg = $this->buildResolver()->getHeroIcon('check', 'outline', '24', 'h-5 w-5');
 
         $this->assertSame($svg, trim($svg));
         $this->assertDoesNotMatchRegularExpression('/>\s+</', $svg);

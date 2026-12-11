@@ -22,6 +22,7 @@ use MageObsidian\ModernFrontend\Service\EagerIslandRegistry;
 use MageObsidian\ModernFrontend\Service\IslandManifest;
 use MageObsidian\ModernFrontend\Service\Vue\PropsEncoder;
 use MageObsidian\ModernFrontend\Service\Vue\WhitespaceCondenser;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 
 class ViteResolver implements ArgumentInterface
@@ -42,9 +43,11 @@ class ViteResolver implements ArgumentInterface
 
     public const string ICON_SET_SOLID = 'solid';
 
-    private const array ICON_SETS = [self::ICON_SET_SOLID, self::ICON_SET_OUTLINE];
-
-    private const array ICON_SIZES = ['16', '20', '24'];
+    private const array ICON_VARIANTS = [
+        '16' => [self::ICON_SET_SOLID],
+        '20' => [self::ICON_SET_SOLID],
+        '24' => [self::ICON_SET_OUTLINE, self::ICON_SET_SOLID],
+    ];
 
     private const string ICON_NAME_PATTERN = '/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.svg)?$/';
 
@@ -71,7 +74,8 @@ class ViteResolver implements ArgumentInterface
         private readonly LocaleResolver $localeResolver,
         private readonly EagerIslandRegistry $eagerIslandRegistry,
         private readonly IslandManifest $islandManifest,
-        private readonly PaymentPages $paymentPages
+        private readonly PaymentPages $paymentPages,
+        private readonly LoggerInterface $logger
     ) {
     }
 
@@ -393,7 +397,12 @@ class ViteResolver implements ArgumentInterface
         string $size = '24',
         string $class = '',
     ): string {
-        $this->assertIcon($iconName, $iconSet, $size);
+        $problem = $this->iconProblem($iconName, $iconSet, $size);
+        if ($problem !== null) {
+            $this->logger->warning('MageObsidian: hero icon not rendered: ' . $problem);
+
+            return '';
+        }
         if (!str_ends_with($iconName, '.svg')) {
             $iconName .= '.svg';
         }
@@ -419,17 +428,19 @@ class ViteResolver implements ArgumentInterface
         );
     }
 
-    private function assertIcon(string $iconName, string $iconSet, string $size): void
+    private function iconProblem(string $iconName, string $iconSet, string $size): ?string
     {
-        if (!in_array($iconSet, self::ICON_SETS, true)) {
-            throw new InvalidArgumentException(sprintf('Unknown icon set "%s".', $iconSet));
+        if (!isset(self::ICON_VARIANTS[$size])) {
+            return sprintf('unsupported size "%s".', $size);
         }
-        if (!in_array($size, self::ICON_SIZES, true)) {
-            throw new InvalidArgumentException(sprintf('Unsupported icon size "%s".', $size));
+        if (!in_array($iconSet, self::ICON_VARIANTS[$size], true)) {
+            return sprintf('the "%s" set has no %s px icons.', $iconSet, $size);
         }
         if (preg_match(self::ICON_NAME_PATTERN, $iconName) !== 1) {
-            throw new InvalidArgumentException(sprintf('Invalid icon name "%s".', $iconName));
+            return sprintf('invalid icon name "%s".', $iconName);
         }
+
+        return null;
     }
 
     /**

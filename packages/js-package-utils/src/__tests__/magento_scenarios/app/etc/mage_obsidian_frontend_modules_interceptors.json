@@ -1,0 +1,42 @@
+{
+    "modules": {
+        "Vendor_InterceptorTarget": {
+            "src": "magento_scenarios/app/code/Vendor/InterceptorTarget"
+        },
+        "Vendor_InterceptorPluginLate": {
+            "src": "magento_scenarios/app/code/Vendor/InterceptorPluginLate"
+        },
+        "Vendor_InterceptorPluginEarly": {
+            "src": "magento_scenarios/app/code/Vendor/InterceptorPluginEarly"
+        }
+    },
+    "themes": {
+        "Vendor/theme-interceptors": {
+            "src": "magento_scenarios/app/design/frontend/Vendor/theme-interceptors",
+            "parent": null
+        }
+    },
+    "allModules": [
+        "Vendor_InterceptorTarget",
+        "Vendor_InterceptorPluginLate",
+        "Vendor_InterceptorPluginEarly"
+    ],
+    "VUE_COMPONENTS_PATH": "components",
+    "THEME_FILES_PATH": "Theme",
+    "JS_PATH": "js",
+    "FOLDERS_TO_WATCH": [
+        "components",
+        "js"
+    ],
+    "ALLOWED_EXTENSIONS": [
+        "js",
+        "vue",
+        "cjs",
+        "ts"
+    ],
+    "MODULE_CSS_EXTEND_FILE": "module.extend.css",
+    "MODULE_CONFIG_FILE": "module.config.js",
+    "THEME_CONFIG_FILE": "theme.config.js",
+    "THEME_CSS_SOURCE_FILE": "theme.source.css",
+    "LIB_PATH": "lib"
+}

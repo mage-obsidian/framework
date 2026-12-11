@@ -13,11 +13,11 @@ use Magento\Deploy\Console\DeployStaticOptions;
 use Magento\Deploy\Service\DeployStaticContent;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Phrase;
+use MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider;
 use MageObsidian\ModernFrontend\Model\Deploy\ViteOutputPublisher;
 use MageObsidian\ModernFrontend\Model\Deploy\ViteOutputTarget;
 use MageObsidian\ModernFrontend\Model\Deploy\ViteOutputVerifier;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
 
 /**
  * Puts the Vite bundle in `pub/static` when the deploy did not, and says so.
@@ -47,7 +47,7 @@ class VerifyViteContentPlugin
     public function __construct(
         private readonly ViteOutputVerifier $verifier,
         private readonly ViteOutputPublisher $publisher,
-        private readonly OutputInterface $output
+        private readonly ConsoleOutputProvider $outputProvider
     ) {
     }
 
@@ -110,7 +110,7 @@ class VerifyViteContentPlugin
         }
 
         if ($republished > 0) {
-            $this->output->writeln(__(
+            $this->outputProvider->get()->writeln(__(
                 '<info>Mage Obsidian published %1 Vite file(s) the static content deploy left out of date.</info>',
                 $republished
             )->render());
@@ -140,9 +140,10 @@ class VerifyViteContentPlugin
      */
     private function warn(string $message): void
     {
-        $output = $this->output instanceof ConsoleOutputInterface
-            ? $this->output->getErrorOutput()
-            : $this->output;
+        $output = $this->outputProvider->get();
+        if ($output instanceof ConsoleOutputInterface) {
+            $output = $output->getErrorOutput();
+        }
 
         $output->writeln('<comment>' . $message . '</comment>');
     }

@@ -17,6 +17,7 @@ use MageObsidian\ModernFrontend\Model\Deploy\ViteOutputTarget;
 use MageObsidian\ModernFrontend\Model\Deploy\ViteOutputVerifier;
 use MageObsidian\ModernFrontend\Plugin\Deploy\Service\VerifyViteContentPlugin;
 use PHPUnit\Framework\TestCase;
+use MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 class VerifyViteContentPluginTest extends TestCase
@@ -306,7 +307,7 @@ class VerifyViteContentPluginTest extends TestCase
         return new VerifyViteContentPlugin(
             $verifier,
             $publisher ?? $this->createStub(ViteOutputPublisher::class),
-            $this->output
+            $this->outputProvider()
         );
     }
 
@@ -326,5 +327,13 @@ class VerifyViteContentPluginTest extends TestCase
             DeployStaticOptions::EXCLUDE_AREA => [],
             DeployStaticOptions::LANGUAGE => ['all'],
         ];
+    }
+
+    private function outputProvider(): ConsoleOutputProvider
+    {
+        $provider = $this->createStub(ConsoleOutputProvider::class);
+        $provider->method('get')->willReturn($this->output);
+
+        return $provider;
     }
 }

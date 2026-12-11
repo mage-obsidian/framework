@@ -11,7 +11,7 @@ namespace MageObsidian\ModernFrontend\Plugin\Deploy\Model;
 
 use Magento\Deploy\Model\Mode;
 use MageObsidian\ModernFrontend\Service\Dev\ModeAdvisor;
-use Symfony\Component\Console\Output\OutputInterface;
+use MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider;
 
 /**
  * Surfaces actionable MageObsidian guidance right after `deploy:mode:set`
@@ -25,7 +25,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 class ModePlugin
 {
     public function __construct(
-        private readonly OutputInterface $output
+        private readonly ConsoleOutputProvider $outputProvider
     ) {
     }
 
@@ -53,9 +53,10 @@ class ModePlugin
         if ($messages === []) {
             return;
         }
-        $this->output->writeln('');
+        $output = $this->outputProvider->get();
+        $output->writeln('');
         foreach ($messages as $message) {
-            $this->output->writeln('<info>' . $message . '</info>');
+            $output->writeln('<info>' . $message . '</info>');
         }
     }
 }

@@ -21,6 +21,7 @@ use MageObsidian\ModernFrontend\Model\Deploy\ViteBuildRunner;
 use MageObsidian\ModernFrontend\Plugin\Deploy\Service\DeployViteContentPlugin;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 class DeployViteContentPluginTest extends TestCase
@@ -164,9 +165,17 @@ class DeployViteContentPluginTest extends TestCase
             $this->runner,
             $this->preflight,
             $directoryList,
-            $this->output
+            $this->outputProvider()
         );
 
         $plugin->beforeDeploy($this->createStub(DeployStaticContent::class), $options);
+    }
+
+    private function outputProvider(): ConsoleOutputProvider
+    {
+        $provider = $this->createStub(ConsoleOutputProvider::class);
+        $provider->method('get')->willReturn($this->output);
+
+        return $provider;
     }
 }

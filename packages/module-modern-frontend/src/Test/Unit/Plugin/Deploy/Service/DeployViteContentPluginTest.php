@@ -147,6 +147,35 @@ class DeployViteContentPluginTest extends TestCase
         $this->assertFalse(DeployViteContentPlugin::isBuildSkipped(false));
     }
 
+    public function testPrefersExplicitOutputArgumentOverProvider(): void
+    {
+        $directOutput = new BufferedOutput();
+        $provider = $this->createMock(ConsoleOutputProvider::class);
+        $provider->expects($this->never())->method('get');
+        $directoryList = $this->createStub(DirectoryList::class);
+        $directoryList->method('getRoot')->willReturn('/code');
+
+        $plugin = new DeployViteContentPlugin(
+            $this->configManager,
+            new DeployTargets($this->createStub(LocaleResolver::class), $this->createStub(PackageFactory::class)),
+            $this->runner,
+            $this->preflight,
+            $directoryList,
+            $directOutput,
+            $provider
+        );
+
+        $plugin->beforeDeploy($this->createStub(DeployStaticContent::class), [
+            DeployStaticOptions::NO_JAVASCRIPT => false,
+            DeployStaticOptions::AREA => ['all'],
+            DeployStaticOptions::EXCLUDE_AREA => ['none'],
+            DeployStaticOptions::THEME => ['all'],
+            DeployStaticOptions::EXCLUDE_THEME => ['Acme/base', 'Acme/shop'],
+        ]);
+
+        $this->assertStringContainsString('nothing to build', $directOutput->fetch());
+    }
+
     private function deploy(array $overrides): void
     {
         $options = $overrides + [
@@ -165,6 +194,7 @@ class DeployViteContentPluginTest extends TestCase
             $this->runner,
             $this->preflight,
             $directoryList,
+            null,
             $this->outputProvider()
         );
 

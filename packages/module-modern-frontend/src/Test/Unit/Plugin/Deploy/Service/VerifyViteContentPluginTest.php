@@ -247,6 +247,27 @@ class VerifyViteContentPluginTest extends TestCase
         $this->assertSame(['outdated', 'publish', 'tampered'], $calls);
     }
 
+    public function testPrefersExplicitOutputArgumentOverProvider(): void
+    {
+        $directOutput = new BufferedOutput();
+        $provider = $this->createMock(ConsoleOutputProvider::class);
+        $provider->expects($this->never())->method('get');
+        $verifier = $this->createStub(ViteOutputVerifier::class);
+        $verifier->method('findUnbuilt')->willReturn(['MageObsidian/default']);
+        $verifier->method('findOutdated')->willReturn([]);
+
+        $plugin = new VerifyViteContentPlugin(
+            $verifier,
+            $this->createStub(ViteOutputPublisher::class),
+            $directOutput,
+            $provider
+        );
+
+        $plugin->afterDeploy($this->subject(), null, $this->options());
+
+        $this->assertStringContainsString('MageObsidian/default', $directOutput->fetch());
+    }
+
     private function pluginWithUnbuilt(array $unbuilt, array $outdated, array $failed = []): VerifyViteContentPlugin
     {
         $verifier = $this->createStub(ViteOutputVerifier::class);
@@ -307,6 +328,7 @@ class VerifyViteContentPluginTest extends TestCase
         return new VerifyViteContentPlugin(
             $verifier,
             $publisher ?? $this->createStub(ViteOutputPublisher::class),
+            null,
             $this->outputProvider()
         );
     }

@@ -12,6 +12,7 @@ namespace MageObsidian\ModernFrontend\Model\Deploy;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\Exception\LocalizedException;
 use Symfony\Component\Console\Output\ConsoleOutputInterface;
+use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -35,11 +36,15 @@ class ViteBuildRunner
      */
     private const string PACKAGE_MANAGER = 'pnpm';
 
+    private readonly ConsoleOutputProvider $outputProvider;
+
     public function __construct(
         private readonly DirectoryList $directoryList,
         private readonly ExecutableFinder $executableFinder,
-        private readonly ConsoleOutputProvider $outputProvider
+        private readonly ?OutputInterface $output = null,
+        ?ConsoleOutputProvider $outputProvider = null
     ) {
+        $this->outputProvider = $outputProvider ?? new ConsoleOutputProvider();
     }
 
     /**
@@ -60,7 +65,7 @@ class ViteBuildRunner
             $workingDirectory
         );
         $process->setTimeout(self::resolveTimeout(getenv(self::BUILD_TIMEOUT_ENV_VAR)));
-        $output = $this->outputProvider->get();
+        $output = $this->output ?? $this->outputProvider->get();
         $process->run(static function ($type, $buffer) use ($output): void {
             if ($type === Process::ERR && $output instanceof ConsoleOutputInterface) {
                 $output->getErrorOutput()->write($buffer);

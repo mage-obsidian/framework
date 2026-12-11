@@ -2,6 +2,9 @@
 //
 // SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { vi } from "vitest";
 
 // Mock only the direct leaf dependencies so the heavy precompile graph never
@@ -67,38 +70,169 @@ describe("sharedPlugins", () => {
         expect(mockPre).toHaveBeenCalledWith("Vendor/theme-test");
     });
 
-    test("getFsAllowList includes the root plus each module/theme src root", async () => {
-        mockLeafDeps({
-            // A module symlinked from outside the Magento root, plus an
-            // in-root theme: both src roots must end up in the allow-list.
-            getModulesConfigArray: vi.fn(() => [
-                ["Vendor_Module", { src: "/outside/repo/module/src" }],
-            ]),
-            getThemesConfigArray: vi.fn(() => [
-                ["Vendor/theme", { src: "/var/www/html/app/design/frontend/Vendor/theme" }],
-            ]),
+    describe("dev server file access", () => {
+        let magentoRoot;
+        let harnessDir;
+        let realNodeModules;
+
+        beforeEach(() => {
+            magentoRoot = realpathSync(mkdtempSync(path.join(tmpdir(), "fs-allow-")));
+            harnessDir = path.join(magentoRoot, "vite");
+            realNodeModules = path.join(magentoRoot, "shared-node-modules");
+            mkdirSync(harnessDir);
+            mkdirSync(realNodeModules);
+            symlinkSync(realNodeModules, path.join(harnessDir, "node_modules"));
         });
 
-        const { getFsAllowList } = await import("../../vite/sharedPlugins.ts");
-        const allow = getFsAllowList("/var/www/html");
-
-        expect(allow).toEqual([
-            "/var/www/html",
-            "/outside/repo/module/src",
-            "/var/www/html/app/design/frontend/Vendor/theme",
-        ]);
-    });
-
-    test("getFsAllowList dedupes and skips entries without a src", async () => {
-        mockLeafDeps({
-            getModulesConfigArray: vi.fn(() => [
-                ["A", { src: "/var/www/html" }],
-                ["B", {}],
-            ]),
-            getThemesConfigArray: vi.fn(() => []),
+        afterEach(() => {
+            rmSync(magentoRoot, { recursive: true, force: true });
         });
 
-        const { getFsAllowList } = await import("../../vite/sharedPlugins.ts");
-        expect(getFsAllowList("/var/www/html")).toEqual(["/var/www/html"]);
+        const mockContract = (modules, themes) =>
+            mockLeafDeps({
+                getModulesConfigArray: vi.fn(() => modules),
+                getThemesConfigArray: vi.fn(() => themes),
+                getOutputDirFromTheme: vi.fn((src) => path.join(src, "web/generated")),
+            });
+
+        const loadFsLists = async () => {
+            const { getFsAllowList, getFsDenyList } = await import("../../vite/sharedPlugins.ts");
+            return {
+                allow: getFsAllowList(harnessDir, magentoRoot),
+                deny: getFsDenyList(magentoRoot),
+            };
+        };
+
+        const resolveServer = async ({ allow, deny }) => {
+            const { resolveConfig } = await import("vite");
+            return resolveConfig(
+                {
+                    root: harnessDir,
+                    configFile: false,
+                    logLevel: "silent",
+                    server: { fs: { allow, deny } },
+                },
+                "serve",
+            );
+        };
+
+        test("getFsAllowList lists module and theme sources, the harness, node_modules and generated output, never the Magento root", async () => {
+            const themeSrc = path.join(magentoRoot, "app/design/frontend/Vendor/theme");
+            mockContract(
+                [["Vendor_Module", { src: "/outside/repo/module/src" }]],
+                [["Vendor/theme", { src: themeSrc }]],
+            );
+
+            const { allow } = await loadFsLists();
+
+            expect(allow).toEqual([
+                "/outside/repo/module/src",
+                themeSrc,
+                harnessDir,
+                path.join(harnessDir, "node_modules"),
+                realNodeModules,
+                path.resolve(".precompiled"),
+                path.join(themeSrc, "web/generated"),
+            ]);
+            expect(allow).not.toContain(magentoRoot);
+        });
+
+        test("getFsAllowList drops entries without a src and any src that would expose the Magento root", async () => {
+            mockContract(
+                [
+                    ["A", { src: magentoRoot }],
+                    ["B", {}],
+                    ["C", { src: path.dirname(magentoRoot) }],
+                ],
+                [],
+            );
+
+            const { allow } = await loadFsLists();
+
+            expect(allow).not.toContain(magentoRoot);
+            expect(allow).not.toContain(path.dirname(magentoRoot));
+            expect(allow).toEqual([
+                harnessDir,
+                path.join(harnessDir, "node_modules"),
+                realNodeModules,
+                path.resolve(".precompiled"),
+            ]);
+        });
+
+        test("the dev server refuses Magento files outside the contract sources", async () => {
+            mockContract([], []);
+            const { isFileLoadingAllowed } = await import("vite");
+            const config = await resolveServer(await loadFsLists());
+
+            expect(isFileLoadingAllowed(config, `${magentoRoot}/app/etc/env.php`)).toBe(false);
+            expect(isFileLoadingAllowed(config, `${magentoRoot}/composer.json`)).toBe(false);
+            expect(
+                isFileLoadingAllowed(config, `${magentoRoot}/app/code/Vendor/Other/etc/di.xml`),
+            ).toBe(false);
+        });
+
+        test("the dev server serves contract sources, the harness and node_modules", async () => {
+            const moduleSrc = path.join(magentoRoot, "app/code/Vendor/Module");
+            mockContract([["Vendor_Module", { src: moduleSrc }]], []);
+            const { isFileLoadingAllowed } = await import("vite");
+            const config = await resolveServer(await loadFsLists());
+
+            expect(isFileLoadingAllowed(config, `${moduleSrc}/view/frontend/web/js/app.js`)).toBe(
+                true,
+            );
+            expect(
+                isFileLoadingAllowed(config, `${harnessDir}/.precompiled/theme/precompiled.js`),
+            ).toBe(true);
+            expect(isFileLoadingAllowed(config, `${realNodeModules}/vue/index.js`)).toBe(true);
+        });
+
+        test.each([
+            "app/etc/env.php",
+            "app/etc/config.php",
+            "auth.json",
+            "vite/.env",
+            "vite/.env.local",
+            "var/log/system.log",
+            "pub/media/customer/a/b/id.pdf",
+            "app/code/Vendor/Module/dump.sql",
+            "app/code/Vendor/Module/backup.tar.gz",
+            "app/code/Vendor/Module/.git/config",
+            "app/code/Vendor/Module/auth.json",
+        ])("getFsDenyList blocks %s even inside an allowed directory", async (file) => {
+            mockContract([], []);
+            const { isFileLoadingAllowed } = await import("vite");
+            const lists = await loadFsLists();
+            const config = await resolveServer({ ...lists, allow: [magentoRoot] });
+
+            expect(isFileLoadingAllowed(config, `${magentoRoot}/${file}`)).toBe(false);
+        });
+
+        test("getFsDenyList anchors the Magento folders to the Magento root", async () => {
+            mockContract([], []);
+            const { isFileLoadingAllowed } = await import("vite");
+            const lists = await loadFsLists();
+            const config = await resolveServer({ ...lists, allow: [magentoRoot] });
+
+            expect(
+                isFileLoadingAllowed(
+                    config,
+                    `${magentoRoot}/app/code/Vendor/Module/etc/module.xml`,
+                ),
+            ).toBe(true);
+            expect(
+                isFileLoadingAllowed(
+                    config,
+                    `${magentoRoot}/app/code/Vendor/Var/view/frontend/web/js/var/x.js`,
+                ),
+            ).toBe(true);
+        });
+
+        test("getFsDenyList escapes glob characters in the Magento root", async () => {
+            const { getFsDenyList } = await import("../../vite/sharedPlugins.ts");
+
+            expect(getFsDenyList("/srv/shop (1)/[a]")[0]).toBe(
+                "/srv/shop \\(1\\)/\\[a\\]/app/etc/**",
+            );
+        });
     });
 });

@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Model\Template;
 
+use Magento\Framework\Component\ComponentRegistrar;
+use Magento\Framework\Component\ComponentRegistrarInterface;
 use Magento\Framework\View\FileSystem as ViewFileSystem;
 use Twig\Error\LoaderError;
 use Twig\Loader\LoaderInterface;
@@ -29,15 +31,21 @@ use Twig\Source;
  */
 class FilesystemLoader implements LoaderInterface
 {
+    private const array TEMPLATE_ROOTS = [ComponentRegistrar::MODULE, ComponentRegistrar::THEME];
+
+    private ?array $roots = null;
+
     /**
      * @param ViewFileSystem $viewFileSystem
      * @param TemplateNamespaces $namespaces
      * @param TemplateHierarchy $hierarchy
+     * @param ComponentRegistrarInterface $registrar
      */
     public function __construct(
         private readonly ViewFileSystem $viewFileSystem,
         private readonly TemplateNamespaces $namespaces,
-        private readonly TemplateHierarchy $hierarchy
+        private readonly TemplateHierarchy $hierarchy,
+        private readonly ComponentRegistrarInterface $registrar
     ) {
     }
 
@@ -94,8 +102,12 @@ class FilesystemLoader implements LoaderInterface
      */
     private function resolve(string $name): string
     {
-        if (is_file($name)) {
-            return $name;
+        if (str_starts_with($name, '/')) {
+            return $this->resolveAbsolute($name);
+        }
+
+        if (in_array('..', preg_split('#[/\\\\:]+#', $name) ?: [], true)) {
+            throw new LoaderError(sprintf('Twig template "%s" may not climb out of its directory with "..".', $name));
         }
 
         if ($this->hierarchy->isLevelled($name)) {
@@ -149,5 +161,35 @@ class FilesystemLoader implements LoaderInterface
             $alias,
             $suggestions === [] ? '' : ' Did you mean ' . implode(', ', $suggestions) . '?'
         ));
+    }
+
+    private function resolveAbsolute(string $name): string
+    {
+        $path = realpath($name);
+        if ($path !== false && is_file($path)) {
+            foreach ($this->roots() as $root) {
+                if (str_starts_with($path, $root . DIRECTORY_SEPARATOR)) {
+                    return $path;
+                }
+            }
+        }
+
+        throw new LoaderError(sprintf('Twig template "%s" is not a file inside a registered module or theme.', $name));
+    }
+
+    private function roots(): array
+    {
+        if ($this->roots !== null) {
+            return $this->roots;
+        }
+
+        $roots = [];
+        foreach (self::TEMPLATE_ROOTS as $type) {
+            foreach ($this->registrar->getPaths($type) as $directory) {
+                $roots[] = realpath($directory) ?: rtrim($directory, '/');
+            }
+        }
+
+        return $this->roots = $roots;
     }
 }

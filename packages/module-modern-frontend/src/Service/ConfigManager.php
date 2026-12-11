@@ -5,6 +5,7 @@
  * SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
  * SPDX-License-Identifier: MIT
  */
+declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontend\Service;
 
@@ -143,7 +144,7 @@ class ConfigManager implements ConfigManagerInterface
 
         $this->assertValidContract($jsonForFile);
         $this->writeFile($this->getConfigFilePath()['php'], $phpContents, $writtenAt);
-        $this->writeFile($this->getConfigFilePath()['json'], json_encode($jsonForFile, JSON_PRETTY_PRINT));
+        $this->writeFile($this->getConfigFilePath()['json'], (string)json_encode($jsonForFile, JSON_PRETTY_PRINT));
         $this->configData = $jsonConfig;
         return $this->configData;
     }
@@ -168,7 +169,7 @@ class ConfigManager implements ConfigManagerInterface
 
         // Round-trip through JSON so associative arrays become the stdClass
         // objects the validator expects for "type: object".
-        $payload = json_decode(json_encode($configData));
+        $payload = json_decode((string)json_encode($configData));
 
         $validator = new JsonSchemaValidator();
         $validator->validate($payload, $schema);

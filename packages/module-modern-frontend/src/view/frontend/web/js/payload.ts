@@ -79,14 +79,18 @@ export function map<T>(item: Decoder<T>): Decoder<Record<string, NonNullable<T>>
     };
 }
 
+const decodeFields = <F extends Fields>(fields: F, value: Record<string, unknown>): Shape<F> =>
+    Object.fromEntries(
+        Object.entries(fields).map(([key, field]) => [
+            key,
+            field(Object.hasOwn(value, key) ? value[key] : undefined),
+        ]),
+    ) as Shape<F>;
+
 export function shape<F extends Fields>(fields: F): Decoder<Shape<F> | null> {
-    return (value) => {
-        if (!isRecord(value)) {
-            return null;
-        }
-        const decoded = Object.fromEntries(
-            Object.entries(fields).map(([key, field]) => [key, field(value[key])]),
-        );
-        return { ...value, ...decoded } as Shape<F>;
-    };
+    return (value) => (isRecord(value) ? { ...value, ...decodeFields(fields, value) } : null);
+}
+
+export function strictShape<F extends Fields>(fields: F): Decoder<Shape<F> | null> {
+    return (value) => (isRecord(value) ? decodeFields(fields, value) : null);
 }

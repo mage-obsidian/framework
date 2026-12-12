@@ -237,4 +237,31 @@ describe("sharedPlugins", () => {
             );
         });
     });
+
+    describe("getThemeCacheDir", () => {
+        test("gives every theme its own cache, so Vite's build lock never sees two themes as one project", async () => {
+            const { getThemeCacheDir } = await import("../../vite/sharedPlugins.ts");
+
+            expect(getThemeCacheDir("MageObsidian/default", "/srv/shop/vite")).toBe(
+                "/srv/shop/vite/node_modules/.vite/MageObsidian_default",
+            );
+            expect(getThemeCacheDir("MageObsidian/theme-base", "/srv/shop/vite")).toBe(
+                "/srv/shop/vite/node_modules/.vite/MageObsidian_theme-base",
+            );
+        });
+
+        test("keeps a theme name with path segments inside the cache folder", async () => {
+            const { getThemeCacheDir } = await import("../../vite/sharedPlugins.ts");
+
+            expect(getThemeCacheDir("../../Evil/theme", "/srv/shop/vite")).toBe(
+                "/srv/shop/vite/node_modules/.vite/______Evil_theme",
+            );
+        });
+
+        test("refuses an empty theme name", async () => {
+            const { getThemeCacheDir } = await import("../../vite/sharedPlugins.ts");
+
+            expect(() => getThemeCacheDir(" ", "/srv/shop/vite")).toThrow(/theme name is required/);
+        });
+    });
 });

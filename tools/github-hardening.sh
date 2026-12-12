@@ -59,7 +59,6 @@ gh api \
           { "context": "PHP packages (PHP 8.4)" },
           { "context": "PHP packages (PHP 8.5)" },
           { "context": "PHP static analysis" },
-          { "context": "Engine (Node 20)" },
           { "context": "Engine (Node 22)" },
           { "context": "Engine (Node 24)" },
           { "context": "Engine lint and format" },

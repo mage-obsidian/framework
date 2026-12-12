@@ -17,7 +17,7 @@
         "magento/framework": ">=103.0.7",
         "magento/module-catalog": ">=104.0.6",
         "magento/module-cms": ">=104.0.6",
-        "magento/module-csp": "^100.4",
+        "magento/module-csp": ">=100.4.6",
         "magento/module-deploy": ">=100.4.6",
         "magento/module-directory": ">=100.4.6",
         "magento/module-page-cache": "^100.4",
@@ -27,7 +27,7 @@
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^11.5",
         "symplify/monorepo-builder": "^12.7",
-        "twig/twig": "^3.12"
+        "twig/twig": "^3.31.1"
     },
     "autoload-dev": {
         "files": [

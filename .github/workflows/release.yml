@@ -19,11 +19,14 @@ jobs:
           extensions: bcmath, ctype, dom, gd, intl, json, libxml, mbstring, sockets, sodium, tokenizer, xml, xmlwriter, xsl
           coverage: none
       - run: composer install --no-interaction --no-progress
-      - run: bin/release-guard "${{ github.ref_name }}"
+      - run: bin/release-guard "$TAG"
+        env:
+          TAG: ${{ github.ref_name }}
 
   split:
     name: Tag ${{ matrix.package }}
     needs: [guard, npm]
+    if: ${{ !startsWith(github.ref_name, 'engine-') }}
     runs-on: ubuntu-latest
     environment: release
     concurrency:
@@ -79,18 +82,34 @@ jobs:
         env:
           EXPECTED_REPOSITORY: ${{ github.repository }}
         run: test "$(node -p "require('./package.json').repository.url")" = "git+https://github.com/${EXPECTED_REPOSITORY}.git"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm publish --no-git-checks
+      - name: Skip a version the engine tag already published
+        id: published
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#engine-}"
+          test "$(node -p "require('./package.json').version")" = "$version"
+          if npm view "$(node -p "require('./package.json').name")@$version" version >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.published.outputs.already != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.published.outputs.already != 'true'
+        run: pnpm build
+      - if: steps.published.outputs.already != 'true'
+        run: pnpm publish --no-git-checks
 
   github-release:
     name: GitHub Release
     needs: [split, npm]
+    if: ${{ !startsWith(github.ref_name, 'engine-') }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
     steps:
-      - run: gh release create "${{ github.ref_name }}" --repo "${{ github.repository }}" --title "${{ github.ref_name }}" --generate-notes
+      - run: gh release create "$TAG" --repo "$REPOSITORY" --title "$TAG" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.repository }}

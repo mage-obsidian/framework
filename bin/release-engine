@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+VERSION="${1:-}"
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: bin/release-engine X.Y.Z" >&2; exit 2; }
+TAG="engine-$VERSION"
+ENGINE="$(jq -r .name packages/js-package-utils/package.json)"
+
+bin/release-preflight "$TAG"
+if npm view "$ENGINE@$VERSION" version >/dev/null 2>&1; then
+    echo "$ENGINE@$VERSION is already on npm; run bin/release $VERSION" >&2
+    exit 1
+fi
+
+restore() { git checkout -q -- packages; }
+trap restore ERR
+
+(cd packages/js-package-utils && npm version "$VERSION" --no-git-tag-version --allow-same-version >/dev/null)
+bin/release-guard "$TAG"
+
+git --no-pager diff --stat packages
+read -r -p "Commit, tag and push $TAG? [y/N] " reply </dev/tty || reply=""
+if [[ ! "$reply" =~ ^[Yy]$ ]]; then
+    restore
+    echo "aborted; nothing committed" >&2
+    exit 1
+fi
+
+trap - ERR
+git add -A packages
+git commit -q --allow-empty -m "chore(release): engine $VERSION"
+git tag "$TAG"
+git push --atomic origin master "$TAG"
+echo "Pushed $TAG. Once $ENGINE@$VERSION is on npm, run bin/release $VERSION."

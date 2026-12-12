@@ -45,6 +45,18 @@ export function ensurePrecompiled(themeName: string): Promise<void> {
     return preCompileMagentoFiles(themeName);
 }
 
+export function getThemeCacheDir(themeName: string, harnessDir: string = process.cwd()): string {
+    if (themeName.trim() === "") {
+        throw new Error("A theme name is required to place its Vite cache");
+    }
+
+    return path.resolve(
+        harnessDir,
+        "node_modules/.vite",
+        themeName.replace(/[^A-Za-z0-9_-]/g, "_"),
+    );
+}
+
 /**
  * Build Vite's `server.fs.allow` list from the contract. Modules and themes can
  * live outside the Magento root — e.g. symlinked from a monorepo during dev —

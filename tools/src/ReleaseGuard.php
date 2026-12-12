@@ -12,10 +12,21 @@ namespace MageObsidian\Monorepo;
 
 final class ReleaseGuard
 {
-    public static function violations(string $root, string $version): array
+    public const string ENGINE_TAG_PREFIX = 'engine-';
+
+    private const string HARNESS = 'component-modern-frontend/vite';
+    private const string ENGINE_PACKAGE = 'mage-obsidian';
+
+    public static function violations(string $root, string $tag): array
     {
+        $engineOnly = str_starts_with($tag, self::ENGINE_TAG_PREFIX);
+        $version = $engineOnly ? substr($tag, strlen(self::ENGINE_TAG_PREFIX)) : $tag;
         if (preg_match('/^(\d+)\.(\d+)\.\d+$/', $version, $parts) !== 1) {
-            return [sprintf('"%s" is not a X.Y.Z version', $version)];
+            return [sprintf('"%s" is not a X.Y.Z or %sX.Y.Z tag', $tag, self::ENGINE_TAG_PREFIX)];
+        }
+
+        if ($engineOnly) {
+            return self::npmVersionViolations($root, $version);
         }
 
         $constraint = sprintf('^%s.%s', $parts[1], $parts[2]);
@@ -38,6 +49,16 @@ final class ReleaseGuard
             }
         }
 
+        return [
+            ...$violations,
+            ...self::npmVersionViolations($root, $version),
+            ...self::harnessViolations($root, $version),
+        ];
+    }
+
+    private static function npmVersionViolations(string $root, string $version): array
+    {
+        $violations = [];
         foreach (self::manifests($root, 'package.json') as $directory => $package) {
             if (($package['private'] ?? false) === true) {
                 continue;
@@ -45,6 +66,29 @@ final class ReleaseGuard
             if (($package['version'] ?? 'none') !== $version) {
                 $violations[] = sprintf('%s is at version %s, expected %s', $directory, $package['version'] ?? 'none', $version);
             }
+        }
+
+        return $violations;
+    }
+
+    private static function harnessViolations(string $root, string $version): array
+    {
+        $manifestPath = sprintf('%s/packages/%s/package.json', $root, self::HARNESS);
+        if (!is_file($manifestPath)) {
+            return [];
+        }
+
+        $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+        $required = $manifest['dependencies'][self::ENGINE_PACKAGE] ?? 'nothing';
+        $violations = [];
+        if ($required !== '^' . $version) {
+            $violations[] = sprintf('%s requires %s %s, expected ^%s', self::HARNESS, self::ENGINE_PACKAGE, $required, $version);
+        }
+
+        $lockfilePath = sprintf('%s/packages/%s/pnpm-lock.yaml', $root, self::HARNESS);
+        $lockfile = is_file($lockfilePath) ? (string) file_get_contents($lockfilePath) : '';
+        if (!str_contains($lockfile, sprintf("\n  %s@%s:", self::ENGINE_PACKAGE, $version))) {
+            $violations[] = sprintf('%s lockfile does not install %s@%s', self::HARNESS, self::ENGINE_PACKAGE, $version);
         }
 
         return $violations;

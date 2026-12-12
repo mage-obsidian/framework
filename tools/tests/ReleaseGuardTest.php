@@ -78,7 +78,60 @@ final class ReleaseGuardTest extends TestCase
 
     public function testATagThatIsNotPlainSemverIsRejected(): void
     {
-        self::assertSame(['"v4.1.0" is not a X.Y.Z version'], ReleaseGuard::violations($this->root, 'v4.1.0'));
+        self::assertSame(['"v4.1.0" is not a X.Y.Z or engine-X.Y.Z tag'], ReleaseGuard::violations($this->root, 'v4.1.0'));
+    }
+
+    public function testAnEngineTagChecksOnlyThePublishedNpmVersions(): void
+    {
+        $this->composer('cli', 'mage-obsidian/cli', ['mage-obsidian/core' => '^4.4']);
+        $this->composer('core', 'mage-obsidian/core', []);
+        $this->npm('engine', '4.5.0', null);
+        $this->harness('^4.4.0', '4.4.0');
+
+        self::assertSame([], ReleaseGuard::violations($this->root, 'engine-4.5.0'));
+    }
+
+    public function testAnEngineTagAheadOfTheEngineVersionIsReported(): void
+    {
+        $this->npm('engine', '4.4.0', null);
+
+        self::assertSame(
+            ['engine is at version 4.4.0, expected 4.5.0'],
+            ReleaseGuard::violations($this->root, 'engine-4.5.0'),
+        );
+    }
+
+    public function testAHarnessThatInstallsTheReleasedEnginePasses(): void
+    {
+        $this->npm('engine', '4.5.0', null);
+        $this->harness('^4.5.0', '4.5.0');
+
+        self::assertSame([], ReleaseGuard::violations($this->root, '4.5.0'));
+    }
+
+    public function testAHarnessStillOnThePreviousEngineIsReported(): void
+    {
+        $this->npm('engine', '4.5.0', null);
+        $this->harness('^4.4.0', '4.4.0');
+
+        self::assertSame(
+            [
+                'component-modern-frontend/vite requires mage-obsidian ^4.4.0, expected ^4.5.0',
+                'component-modern-frontend/vite lockfile does not install mage-obsidian@4.5.0',
+            ],
+            ReleaseGuard::violations($this->root, '4.5.0'),
+        );
+    }
+
+    public function testAHarnessWhoseLockfileLagsItsManifestIsReported(): void
+    {
+        $this->npm('engine', '4.5.0', null);
+        $this->harness('^4.5.0', '4.4.0');
+
+        self::assertSame(
+            ['component-modern-frontend/vite lockfile does not install mage-obsidian@4.5.0'],
+            ReleaseGuard::violations($this->root, '4.5.0'),
+        );
     }
 
     private function composer(string $directory, string $name, array $require, string $alias = '4.x-dev'): void
@@ -93,6 +146,19 @@ final class ReleaseGuardTest extends TestCase
     private function npm(string $directory, string $version, ?bool $private): void
     {
         $this->write($directory . '/package.json', ['name' => $directory, 'version' => $version, 'private' => $private]);
+    }
+
+    private function harness(string $required, string $locked): void
+    {
+        $this->write('component-modern-frontend/vite/package.json', [
+            'name' => 'harness',
+            'private' => true,
+            'dependencies' => ['mage-obsidian' => $required],
+        ]);
+        file_put_contents(
+            $this->root . '/packages/component-modern-frontend/vite/pnpm-lock.yaml',
+            "lockfileVersion: '9.0'\n\npackages:\n\n  mage-obsidian@{$locked}:\n    resolution: {}\n",
+        );
     }
 
     private function write(string $relative, array $content): void

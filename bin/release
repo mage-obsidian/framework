@@ -8,14 +8,13 @@ VERSION="${1:-}"
 [[ "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.[0-9]+$ ]] || { echo "usage: bin/release X.Y.Z" >&2; exit 2; }
 CONSTRAINT="^${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
 
-git fetch -q origin master --tags
-[[ -z "$(git status --porcelain)" ]] || { echo "working tree is dirty" >&2; exit 1; }
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/master)" ]] || { echo "HEAD is not origin/master" >&2; exit 1; }
-if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
-    echo "tag $VERSION already exists" >&2
-    exit 1
-fi
-[[ "$(git symbolic-ref --short -q HEAD)" == "master" ]] || { echo "HEAD must be the master branch" >&2; exit 1; }
+ENGINE="$(jq -r .name packages/js-package-utils/package.json)"
+HARNESS=packages/component-modern-frontend/vite
+
+bin/release-preflight "$VERSION"
+git rev-parse -q --verify "refs/tags/engine-$VERSION" >/dev/null || { echo "no engine-$VERSION tag; run bin/release-engine $VERSION first" >&2; exit 1; }
+git diff --quiet "engine-$VERSION" HEAD -- packages/js-package-utils || { echo "packages/js-package-utils changed after engine-$VERSION was published" >&2; exit 1; }
+npm view "$ENGINE@$VERSION" version >/dev/null 2>&1 || { echo "$ENGINE@$VERSION is not on npm yet" >&2; exit 1; }
 
 restore() { git checkout -q -- packages; }
 trap restore ERR
@@ -25,6 +24,9 @@ for manifest in packages/*/package.json; do
     [[ "$(jq -r '.private // false' "$manifest")" == "true" ]] && continue
     (cd "$(dirname "$manifest")" && npm version "$VERSION" --no-git-tag-version --allow-same-version >/dev/null)
 done
+
+(cd "$HARNESS" && npm pkg set "dependencies.$ENGINE=^$VERSION")
+pnpm_config_minimum_release_age_exclude="[\"$ENGINE\"]" pnpm install --lockfile-only --dir "$HARNESS" >/dev/null
 
 bin/release-guard "$VERSION"
 

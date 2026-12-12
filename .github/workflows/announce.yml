@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   discord:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && !startsWith(github.event.workflow_run.head_branch, 'engine-'))
     uses: mage-obsidian/.github/.github/workflows/discord-release.yml@7ccd18e39e254d0b2477029851ad9e0d7efe5b73
     with:
       tag: ${{ inputs.tag || github.event.workflow_run.head_branch }}

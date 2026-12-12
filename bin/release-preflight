@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+TAG="${1:?usage: bin/release-preflight TAG}"
+
+git fetch -q origin master --tags
+[[ -z "$(git status --porcelain)" ]] || { echo "working tree is dirty" >&2; exit 1; }
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/master)" ]] || { echo "HEAD is not origin/master" >&2; exit 1; }
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+    echo "tag $TAG already exists" >&2
+    exit 1
+fi
+[[ "$(git symbolic-ref --short -q HEAD)" == "master" ]] || { echo "HEAD must be the master branch" >&2; exit 1; }

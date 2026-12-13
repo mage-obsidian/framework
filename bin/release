@@ -15,6 +15,12 @@ bin/release-preflight "$VERSION"
 git rev-parse -q --verify "refs/tags/engine-$VERSION" >/dev/null || { echo "no engine-$VERSION tag; run bin/release-engine $VERSION first" >&2; exit 1; }
 git diff --quiet "engine-$VERSION" HEAD -- packages/js-package-utils || { echo "packages/js-package-utils changed after engine-$VERSION was published" >&2; exit 1; }
 npm view "$ENGINE@$VERSION" version >/dev/null 2>&1 || { echo "$ENGINE@$VERSION is not on npm yet" >&2; exit 1; }
+if [[ "$(git rev-parse HEAD)" == "$(git rev-parse "engine-$VERSION")" ]]; then
+    CANDIDATE_COMMIT="$(git rev-parse "engine-$VERSION^")"
+else
+    CANDIDATE_COMMIT="$(git rev-parse HEAD)"
+fi
+bin/release-candidate-check "$VERSION" framework "$CANDIDATE_COMMIT"
 
 restore() { git checkout -q -- packages; }
 trap restore ERR

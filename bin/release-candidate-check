@@ -1,0 +1,39 @@
+#!/usr/bin/env php
+<?php
+/**
+ * This file is part of the MageObsidian - ModernFrontend project.
+ *
+ * SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
+ * SPDX-License-Identifier: MIT
+ */
+
+declare(strict_types=1);
+
+use MageObsidian\Monorepo\CandidateGate;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$version = $argv[1] ?? '';
+$repoKey = $argv[2] ?? 'framework';
+$expectedCommit = $argv[3] ?? trim((string) shell_exec('git -C ' . escapeshellarg(dirname(__DIR__)) . ' rev-parse HEAD'));
+
+$receiptPath = CandidateGate::defaultReceiptPath($version);
+$violations = CandidateGate::violations($receiptPath, $version, $repoKey, $expectedCommit);
+
+if ($violations === [] && getenv('MAGE_OBSIDIAN_REQUIRE_GH_GOLDEN') === '1') {
+    $cmd = sprintf(
+        'gh api repos/:owner/:repo/commits/%s/check-runs --jq %s 2>/dev/null',
+        escapeshellarg($expectedCommit),
+        escapeshellarg('.check_runs[] | select(.name | test("Golden Cell"; "i")) | .conclusion'),
+    );
+    $conclusions = array_values(array_filter(array_map('trim', explode("\n", (string) shell_exec($cmd)))));
+    if (!in_array('success', $conclusions, true)) {
+        $violations[] = sprintf('GitHub Actions "Golden Cell" check is not green for commit %s', $expectedCommit);
+    }
+}
+
+foreach ($violations as $violation) {
+    fwrite(STDERR, $violation . "\n");
+}
+
+exit($violations === [] ? 0 : 1);

@@ -1,0 +1,326 @@
+name: Candidate Golden Cell
+
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'bin/**'
+      - 'tools/**'
+      - '.github/workflows/candidate-golden.yml'
+  push:
+    branches: [master, 'program/**']
+  workflow_dispatch:
+    inputs:
+      candidate_version:
+        description: 'Candidate X.Y.Z version to pack'
+        required: false
+        default: '4.5.0'
+      storefront_ref:
+        description: 'Storefront git ref'
+        required: false
+        default: 'master'
+      theme_ref:
+        description: 'Theme default git ref'
+        required: false
+        default: 'master'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-golden-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  golden-cell:
+    name: Golden Cell (Mage-OS 2.4.9 · PHP 8.4 · prod · child theme · parallel SCD)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: magento
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      opensearch:
+        image: opensearchproject/opensearch:3.1.0
+        env:
+          discovery.type: single-node
+          plugins.security.disabled: 'true'
+          OPENSEARCH_JAVA_OPTS: '-Xms512m -Xmx512m'
+        ports:
+          - 9200:9200
+        options: >-
+          --health-cmd="curl -sf http://localhost:9200/_cluster/health"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=15
+
+    steps:
+      - name: Checkout framework
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          path: framework
+          fetch-depth: 0
+
+      - name: Checkout storefront
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mage-obsidian/storefront
+          ref: ${{ inputs.storefront_ref || 'master' }}
+          path: storefront
+          fetch-depth: 0
+
+      - name: Checkout theme-default
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mage-obsidian/theme-default
+          ref: ${{ inputs.theme_ref || 'master' }}
+          path: theme-default
+          fetch-depth: 0
+
+      - name: Checkout storefront-verification
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: mage-obsidian/storefront-verification
+          ref: master
+          path: storefront-verification
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+        with:
+          php-version: '8.4'
+          extensions: bcmath, ctype, curl, dom, gd, hash, iconv, intl, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, xsl, zip, ftp
+          ini-values: memory_limit=4G
+          coverage: none
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with:
+          version: 11
+          run_install: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Start ephemeral local Verdaccio and publish candidate engine
+        id: verdaccio
+        run: |
+          VERDACCIO_DIR="$RUNNER_TEMP/verdaccio"
+          mkdir -p "$VERDACCIO_DIR/storage"
+          cat > "$VERDACCIO_DIR/config.yaml" <<'CFG'
+          storage: /verdaccio/storage
+          uplinks:
+            npmjs:
+              url: https://registry.npmjs.org/
+          packages:
+            'mage-obsidian':
+              access: $all
+              publish: $all
+              unpublish: $all
+            '**':
+              access: $all
+              proxy: npmjs
+          listen: 0.0.0.0:4873
+          CFG
+          CID=$(docker run -d --rm -p 4873:4873 -v "$VERDACCIO_DIR/config.yaml:/verdaccio/conf/config.yaml:ro" verdaccio/verdaccio:6)
+          echo "cid=$CID" >> "$GITHUB_OUTPUT"
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:4873/-/ping >/dev/null && break
+            sleep 1
+          done
+          CANDIDATE_VERSION="${{ inputs.candidate_version || '4.5.0' }}"
+          STAGE_ENG="$RUNNER_TEMP/engine-stage"
+          cp -r framework/packages/js-package-utils "$STAGE_ENG"
+          cd "$STAGE_ENG"
+          pnpm install --frozen-lockfile
+          pnpm run build
+          npm version "$CANDIDATE_VERSION" --no-git-tag-version --allow-same-version
+          printf '//127.0.0.1:4873/:_authToken=candidate-token\n' > .npmrc
+          npm publish --registry http://127.0.0.1:4873/ --access public
+          echo "registry=http://127.0.0.1:4873/" >> "$GITHUB_OUTPUT"
+          echo "version=$CANDIDATE_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build Composer artifacts from git archive (respecting export-ignore)
+        run: |
+          CANDIDATE_VERSION="${{ steps.verdaccio.outputs.version }}"
+          CONSTRAINT="^${CANDIDATE_VERSION%.*}"
+          ARTIFACTS_DIR="$RUNNER_TEMP/artifacts"
+          mkdir -p "$ARTIFACTS_DIR"
+          pack_pkg() {
+            local repo="$1" subdir="$2" pkg_dir="$3"
+            local out="$RUNNER_TEMP/pkg-stage/$pkg_dir"
+            rm -rf "$out" && mkdir -p "$out"
+            if [ -n "$subdir" ]; then
+              git -C "$repo" archive --format=tar HEAD:"$subdir" | tar -x -C "$out"
+            else
+              git -C "$repo" archive --format=tar HEAD | tar -x -C "$out"
+            fi
+            [ -f "$out/composer.json" ] || return 0
+            node -e '
+              const fs = require("fs");
+              const p = process.argv[1];
+              const ver = process.argv[2];
+              const con = process.argv[3];
+              const data = JSON.parse(fs.readFileSync(p, "utf8"));
+              data.version = ver;
+              for (const sec of ["require", "require-dev"]) {
+                if (!data[sec]) continue;
+                for (const k of Object.keys(data[sec])) {
+                  if (k.startsWith("mage-obsidian/")) data[sec][k] = con;
+                }
+              }
+              fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n");
+            ' "$out/composer.json" "$CANDIDATE_VERSION" "$CONSTRAINT"
+            if [ -f "$out/vite/package.json" ]; then
+              (
+                cd "$out/vite"
+                npm pkg set "dependencies.mage-obsidian=^$CANDIDATE_VERSION"
+                pnpm_config_minimum_release_age_exclude='["mage-obsidian"]' pnpm install --lockfile-only --registry="${{ steps.verdaccio.outputs.registry }}"
+              )
+            fi
+            local zip_name
+            zip_name=$(jq -r '.name' "$out/composer.json" | tr '/' '-')
+            (cd "$out" && zip -qr "$ARTIFACTS_DIR/${zip_name}-${CANDIDATE_VERSION}.zip" .)
+          }
+          for d in framework/packages/*/; do
+            d=${d%/}
+            pack_pkg framework "packages/${d##*/}" "fw-${d##*/}"
+          done
+          for d in storefront/packages/*/; do
+            d=${d%/}
+            pack_pkg storefront "packages/${d##*/}" "sf-${d##*/}"
+          done
+          pack_pkg theme-default "" "theme-default"
+          ls -lh "$ARTIFACTS_DIR"
+
+      - name: Install clean Mage-OS 2.4.9 store and require candidate artifacts
+        run: |
+          CANDIDATE_VERSION="${{ steps.verdaccio.outputs.version }}"
+          STORE="$RUNNER_TEMP/store"
+          composer create-project --repository-url=https://repo.mage-os.org/ mage-os/project-community-edition=3.1.0 "$STORE" --no-interaction
+          cd "$STORE"
+          composer config repositories.candidate artifact "$RUNNER_TEMP/artifacts"
+          composer config --global policy.advisories.block false
+          composer require "mage-obsidian/theme-default:${CANDIDATE_VERSION}" --no-interaction
+          bin/magento setup:install \
+            --base-url=http://127.0.0.1:8080/ \
+            --db-host=127.0.0.1 --db-name=magento --db-user=root --db-password=root \
+            --admin-firstname=Admin --admin-lastname=User --admin-email=admin@example.com \
+            --admin-user=admin --admin-password=Password123! \
+            --search-engine=opensearch --opensearch-host=127.0.0.1 --opensearch-port=9200 \
+            --use-rewrites=0 --cleanup-database --no-interaction
+          mkdir -p app/design/frontend/Candidate/child/etc app/design/frontend/Candidate/child/web/css
+          cat > app/design/frontend/Candidate/child/registration.php <<'PHP'
+          <?php
+          use Magento\Framework\Component\ComponentRegistrar;
+          ComponentRegistrar::register(ComponentRegistrar::THEME, 'frontend/Candidate/child', __DIR__);
+          PHP
+          cat > app/design/frontend/Candidate/child/theme.xml <<'XML'
+          <theme xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="urn:magento:framework:Config/etc/theme.xsd">
+              <title>Candidate Child</title>
+              <parent>MageObsidian/default</parent>
+          </theme>
+          XML
+          cat > app/design/frontend/Candidate/child/etc/mage_obsidian_compatibility.xml <<'XML'
+          <?xml version="1.0"?>
+          <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:noNamespaceSchemaLocation="urn:magento:module:MageObsidian_ModernFrontend:etc/xsd/mage_obsidian_theme_compatibility.xsd">
+              <features>
+                  <compatibility>true</compatibility>
+              </features>
+          </config>
+          XML
+          cat > app/design/frontend/Candidate/child/web/theme.config.js <<'JS'
+          export default {
+              includeCssSourceFromParentThemes: true,
+          };
+          JS
+          printf '@import "tailwindcss";\n' > app/design/frontend/Candidate/child/web/css/theme.source.css
+          bin/magento setup:upgrade --no-interaction
+          bin/magento mage-obsidian:frontend:config --generate
+          cp -r vendor/mage-obsidian/component-modern-frontend/vite vite
+          cat > vite/.env <<'ENV'
+          VITE_SERVER_HOST=127.0.0.1
+          VITE_SERVER_PORT=5173
+          VITE_SERVER_SECURE=false
+          VITE_HMR_PATH=/__vite_ping
+          VITE_SERVER_ALLOWED_HOSTS=127.0.0.1,localhost
+          ENV
+          (cd vite && pnpm_config_minimum_release_age_exclude='["mage-obsidian"]' pnpm install --frozen-lockfile --registry="${{ steps.verdaccio.outputs.registry }}")
+          bin/magento deploy:mode:set production --skip-compilation
+          bin/magento setup:di:compile
+          bin/magento setup:static-content:deploy -f en_US es_ES --jobs=2
+
+      - name: Run Playwright candidate smoke and verify clean exception log
+        run: |
+          STORE="$RUNNER_TEMP/store"
+          cd "$STORE"
+          TID=$(mysql -h127.0.0.1 -uroot -proot magento -N -e "SELECT theme_id FROM theme WHERE code='Candidate/child' AND area='frontend' LIMIT 1;")
+          mysql -h127.0.0.1 -uroot -proot magento -e "INSERT INTO core_config_data (scope,scope_id,path,value) VALUES ('default',0,'design/theme/theme_id','$TID') ON DUPLICATE KEY UPDATE value='$TID';"
+          bin/magento cache:flush
+          php -S 127.0.0.1:8080 -t pub pub/router.php >/tmp/php-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/ >/dev/null && break
+            sleep 1
+          done
+          cd "$GITHUB_WORKSPACE/storefront-verification"
+          pnpm install --frozen-lockfile
+          npx playwright install chromium
+          CANDIDATE_SMOKE=1 E2E_BASE_URL=http://127.0.0.1:8080 VERIFY_ALLOW_REMOTE=1 npx playwright test --project=candidate-smoke
+          if [ -f "$STORE/var/log/exception.log" ] && grep -q MageObsidian "$STORE/var/log/exception.log"; then
+            grep -m 10 MageObsidian "$STORE/var/log/exception.log" >&2
+            exit 1
+          fi
+
+      - name: Emit golden receipt
+        if: success()
+        run: |
+          FW_SHA=$(git -C framework rev-parse HEAD)
+          SF_SHA=$(git -C storefront rev-parse HEAD)
+          TH_SHA=$(git -C theme-default rev-parse HEAD)
+          node -e '
+            const crypto = require("crypto");
+            const fs = require("fs");
+            const payload = {
+              schema_version: 1,
+              version: process.argv[1],
+              profile: "golden",
+              status: "pass",
+              generated_at: new Date().toISOString(),
+              commits: {
+                framework: process.argv[2],
+                storefront: process.argv[3],
+                theme_default: process.argv[4],
+              },
+              cells: [{
+                id: "golden-mageos-249-php84-prod",
+                distro: "mageos",
+                version: "2.4.9",
+                php: "8.4",
+                mode: "production",
+                status: "pass",
+              }],
+            };
+            const digest = crypto.createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+            fs.writeFileSync("candidate-golden-receipt.json", JSON.stringify({ ...payload, digest }, null, 2) + "\n");
+          ' "${{ steps.verdaccio.outputs.version }}" "$FW_SHA" "$SF_SHA" "$TH_SHA"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: candidate-golden-receipt
+          path: candidate-golden-receipt.json
+
+      - name: Teardown Verdaccio
+        if: always()
+        run: |
+          [ -n "${{ steps.verdaccio.outputs.cid }}" ] && docker rm -f "${{ steps.verdaccio.outputs.cid }}" || true

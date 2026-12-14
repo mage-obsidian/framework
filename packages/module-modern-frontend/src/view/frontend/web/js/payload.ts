@@ -28,6 +28,18 @@ const toNumber = (value: unknown): number | null => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+    if (!isRecord(value)) {
+        return false;
+    }
+    try {
+        const prototype = Object.getPrototypeOf(value);
+        return prototype === null || Object.getPrototypeOf(prototype) === null;
+    } catch {
+        return false;
+    }
+};
+
 export function int<F = number>(fallback: F): Decoder<number | F> {
     return (value) => {
         const number = toNumber(value);
@@ -92,5 +104,14 @@ export function shape<F extends Fields>(fields: F): Decoder<Shape<F> | null> {
 }
 
 export function strictShape<F extends Fields>(fields: F): Decoder<Shape<F> | null> {
-    return (value) => (isRecord(value) ? decodeFields(fields, value) : null);
+    return (value) => {
+        if (!isPlainObject(value)) {
+            return null;
+        }
+        try {
+            return decodeFields(fields, value);
+        } catch {
+            return null;
+        }
+    };
 }

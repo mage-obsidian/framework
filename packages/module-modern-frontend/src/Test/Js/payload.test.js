@@ -337,12 +337,44 @@ describe("strictShape", () => {
         expect(raw).toEqual({ type: "error", text: "x", extra: 1 });
     });
 
-    it.each([[null], [undefined], ["{}"], [7], [[]], [[{ type: "error" }]]])(
-        "is null for %j",
-        (value) => {
-            expect(message(value)).toBeNull();
-        },
-    );
+    it.each([
+        [null],
+        [undefined],
+        ["{}"],
+        [7],
+        [[]],
+        [[{ type: "error" }]],
+        [new Date(0)],
+        [/error/],
+        [new Map()],
+        [new Set()],
+    ])("is null for %j", (value) => {
+        expect(message(value)).toBeNull();
+    });
+
+    it("accepts null-prototype plain objects and rejects class instances or throwing getters without throwing", () => {
+        const nullProto = Object.assign(Object.create(null), {
+            type: "notice",
+            text: "ok",
+            extra: 1,
+        });
+        expect(message(nullProto)).toEqual({ type: "notice", text: "ok" });
+
+        class Box {
+            type = "notice";
+            text = "ok";
+        }
+        expect(message(new Box())).toBeNull();
+
+        const poisoned = {};
+        Object.defineProperty(poisoned, "type", {
+            get() {
+                throw new Error("boom");
+            },
+        });
+        expect(() => message(poisoned)).not.toThrow();
+        expect(message(poisoned)).toBeNull();
+    });
 });
 
 describe("every factory", () => {

@@ -2,18 +2,21 @@
 //
 // SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
-export const SITE_CONFIG_ELEMENT_ID = "mage-obsidian-site-config";
+import {
+    SITE_CONFIG_ELEMENT_ID,
+    parseStoreConfig,
+    readStoreConfig,
+    resetStore,
+    store,
+    type SiteCookieConfig,
+    type StoreConfig,
+    type StoreConfigSource,
+} from "./store.ts";
 
-export interface SiteCookieConfig {
-    domain: string;
-    path: string;
-    lifetime: number;
-    secure: boolean;
-    sameSite: string;
-}
+export { SITE_CONFIG_ELEMENT_ID, type SiteCookieConfig };
 
 export interface SiteConfig {
-    version: 1;
+    version: 1 | 2;
     cookie: SiteCookieConfig;
     websiteId: number;
     storeId?: number;
@@ -22,7 +25,7 @@ export interface SiteConfig {
 }
 
 export interface CookieOptions {
-    config?: SiteConfig | null;
+    config?: SiteConfig | StoreConfig | null;
     maxAgeSeconds?: number;
     path?: string;
     domain?: string;
@@ -31,69 +34,38 @@ export interface CookieOptions {
     now?: number;
 }
 
-type ConfigSource = { getElementById(id: string): { textContent: string | null } | null };
 type CookieJar = Pick<Document, "cookie">;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-    typeof value === "object" && value !== null && !Array.isArray(value);
+const toSiteConfig = (parsed: StoreConfig | null): SiteConfig | null => {
+    if (!parsed) {
+        return null;
+    }
+    return {
+        version: parsed.version,
+        cookie: parsed.cookie,
+        websiteId: parsed.websiteId,
+        ...(parsed.storeId > 0 ? { storeId: parsed.storeId } : {}),
+        ...(parsed.currency.code !== "" ? { currency: parsed.currency.code } : {}),
+        noCookiesUrl: parsed.noCookiesUrl,
+    };
+};
 
 export function parseSiteConfig(raw: string | null | undefined): SiteConfig | null {
-    if (typeof raw !== "string" || raw === "") {
-        return null;
-    }
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch {
-        return null;
-    }
-    if (!isRecord(parsed) || parsed.version !== 1 || !isRecord(parsed.cookie)) {
-        return null;
-    }
-    const cookie = parsed.cookie;
-    const lifetime = Number(cookie.lifetime);
-    const websiteId = Number(parsed.websiteId);
-    const storeId = parsed.storeId;
-    const currency = parsed.currency;
-    return {
-        version: 1,
-        cookie: {
-            domain: typeof cookie.domain === "string" ? cookie.domain : "",
-            path: typeof cookie.path === "string" && cookie.path !== "" ? cookie.path : "/",
-            lifetime: Number.isFinite(lifetime) && lifetime > 0 ? lifetime : 0,
-            secure: cookie.secure === true,
-            sameSite:
-                typeof cookie.sameSite === "string" && cookie.sameSite !== ""
-                    ? cookie.sameSite
-                    : "lax",
-        },
-        websiteId: Number.isFinite(websiteId) ? websiteId : 0,
-        ...(typeof storeId === "number" && Number.isFinite(storeId) ? { storeId } : {}),
-        ...(typeof currency === "string" && currency !== "" ? { currency } : {}),
-        noCookiesUrl: typeof parsed.noCookiesUrl === "string" ? parsed.noCookiesUrl : "",
-    };
+    return toSiteConfig(parseStoreConfig(raw));
 }
 
-let published: SiteConfig | null | undefined;
-
 export function readSiteConfig(
-    source: ConfigSource | undefined = typeof document !== "undefined" ? document : undefined,
+    source: StoreConfigSource | undefined = typeof document !== "undefined" ? document : undefined,
 ): SiteConfig | null {
-    if (!source) {
-        return null;
-    }
-    return parseSiteConfig(source.getElementById(SITE_CONFIG_ELEMENT_ID)?.textContent);
+    return toSiteConfig(readStoreConfig(source));
 }
 
 export function siteConfig(): SiteConfig | null {
-    if (published === undefined) {
-        published = readSiteConfig();
-    }
-    return published;
+    return toSiteConfig(store());
 }
 
 export function resetSiteConfig(): void {
-    published = undefined;
+    resetStore();
 }
 
 const attributes = (options: CookieOptions): string[] => {
@@ -178,7 +150,7 @@ export function cookiesWork(
 export interface RequireCookiesDeps {
     jar?: CookieJar;
     nav?: Pick<Navigator, "cookieEnabled">;
-    config?: SiteConfig | null;
+    config?: SiteConfig | StoreConfig | null;
     navigate?: (url: string) => void;
 }
 

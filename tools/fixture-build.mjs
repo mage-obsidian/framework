@@ -70,7 +70,24 @@ export function assertBuiltThemes(magentoRoot, themes = DEFAULT_THEMES) {
         if (entries.length === 0) {
             throw new Error(`Empty Vite manifest for ${themeCode}`);
         }
-        manifests[themeCode] = { manifestPath, entriesCount: entries.length };
+        const licensePath = path.join(
+            magentoRoot,
+            def.src,
+            "web/generated/.vite/license.md",
+        );
+        if (!fs.existsSync(licensePath)) {
+            throw new Error(`Missing Vite license file for ${themeCode} at ${licensePath}`);
+        }
+        const licenseContent = fs.readFileSync(licensePath, "utf8").trim();
+        if (licenseContent.length === 0) {
+            throw new Error(`Empty Vite license file for ${themeCode} at ${licensePath}`);
+        }
+        manifests[themeCode] = {
+            manifestPath,
+            entriesCount: entries.length,
+            licensePath,
+            licenseContent,
+        };
     }
     return manifests;
 }

@@ -5,7 +5,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import deepmerge from "deepmerge";
+import { mergeConfig } from "./mergeConfig.ts";
 import { THEME_MODULE_WEB_PATH } from "../config/default.ts";
 import configResolver, { type ThemeDefinition } from "./configResolver.ts";
 import { getThemeChain } from "./themeChain.ts";
@@ -85,7 +85,7 @@ async function loadThemeConfig(
 
     const cached = themeConfigPlainCache.get(themeName);
     if (cached && cached.configPath === configPath && cached.mtimeMs === mtimeMs) {
-        return deepmerge<ThemeConfig>({}, cached.config);
+        return mergeConfig<ThemeConfig>({}, cached.config);
     }
 
     try {
@@ -94,7 +94,7 @@ async function loadThemeConfig(
         const themeConfig: ThemeConfig = imported.default ?? imported;
 
         themeConfigPlainCache.set(themeName, { configPath, mtimeMs, config: themeConfig });
-        return deepmerge<ThemeConfig>({}, themeConfig);
+        return mergeConfig<ThemeConfig>({}, themeConfig);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`Failed to load configuration for theme "${themeName}":`, message);
@@ -145,7 +145,7 @@ export async function getThemeConfig(themeName: string): Promise<ThemeConfig | n
 
     for (const name of chain.slice(1)) {
         const ancestorConfig = await loadThemeConfig(themes[name], name);
-        themeConfig = deepmerge<ThemeConfig>(ancestorConfig || {}, themeConfig);
+        themeConfig = mergeConfig<ThemeConfig>(ancestorConfig || {}, themeConfig);
     }
 
     themeConfig.includeCssSourceFromParentThemes = includeCssSourceFromParentThemes;

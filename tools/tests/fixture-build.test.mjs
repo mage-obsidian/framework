@@ -37,15 +37,62 @@ test("assertBuiltThemes rejects missing or empty manifests", () => {
         fs.mkdirSync(manifestDir, { recursive: true });
         fs.writeFileSync(path.join(manifestDir, "manifest.json"), "{}");
         assert.throws(() => assertBuiltThemes(dir), /Empty Vite manifest/);
+        fs.writeFileSync(
+            path.join(manifestDir, "manifest.json"),
+            JSON.stringify({ "entry.js": { file: "entry.js" } }),
+        );
+        assert.throws(() => assertBuiltThemes(dir), /Missing Vite license file/);
+        fs.writeFileSync(path.join(manifestDir, "license.md"), "   \n");
+        assert.throws(() => assertBuiltThemes(dir), /Empty Vite license file/);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
 
-test("runFixtureBuild succeeds on valid harness with two parallel themes", () => {
-    const manifests = runFixtureBuild({ repoRoot: REPO_ROOT, concurrency: 2 });
-    assert.ok(manifests["Vendor/stack-base"].entriesCount > 0);
-    assert.ok(manifests["Vendor/stack-child"].entriesCount > 0);
+test("runFixtureBuild succeeds on valid harness with two parallel themes and emits bundled runtime licenses", () => {
+    const tempBase = path.join(REPO_ROOT, ".claude-tmp");
+    fs.mkdirSync(tempBase, { recursive: true });
+    const scenariosDir = fs.mkdtempSync(path.join(tempBase, "license-scenarios-"));
+    try {
+        const baseScenarios = path.join(
+            REPO_ROOT,
+            "packages/js-package-utils/src/__tests__/magento_scenarios",
+        );
+        fs.cpSync(baseScenarios, scenariosDir, { recursive: true });
+        const runtimeEntryDir = path.join(
+            scenariosDir,
+            "app/code/Vendor/InterceptorTarget/view/frontend/web/js",
+        );
+        fs.mkdirSync(runtimeEntryDir, { recursive: true });
+        fs.writeFileSync(
+            path.join(runtimeEntryDir, "runtime-licenses.js"),
+            [
+                'import { ref } from "vue";',
+                'import { createPinia } from "pinia";',
+                'import { useToggle } from "@vueuse/core";',
+                'import { CheckIcon } from "@heroicons/vue/24/solid";',
+                "globalThis.__moLicenseProbe = [ref, createPinia, useToggle, CheckIcon];",
+                "",
+            ].join("\n"),
+        );
+
+        const manifests = runFixtureBuild({
+            repoRoot: REPO_ROOT,
+            scenariosSrc: scenariosDir,
+            concurrency: 2,
+        });
+        for (const themeCode of ["Vendor/stack-base", "Vendor/stack-child"]) {
+            assert.ok(manifests[themeCode].entriesCount > 0);
+            for (const pkg of ["vue", "pinia", "@vueuse/core", "@heroicons/vue"]) {
+                assert.match(
+                    manifests[themeCode].licenseContent,
+                    new RegExp(`##\\s+${pkg.replace("/", "\\/")}\\s+-\\s+`),
+                );
+            }
+        }
+    } finally {
+        fs.rmSync(scenariosDir, { recursive: true, force: true });
+    }
 });
 
 test("runFixtureBuild fails when vite.config.js imports a missing engine export", () => {

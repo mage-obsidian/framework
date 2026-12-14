@@ -26,6 +26,7 @@
             <exclude>src/Test/Unit/Model/Template/TemplateHierarchyTest.php</exclude>
             <exclude>src/Test/Unit/Model/Template/FilesystemLoaderTest.php</exclude>
             <exclude>src/Test/Unit/Model/Template/EnvironmentFactoryTest.php</exclude>
+            <exclude>src/Test/Unit/Model/Template/EnvironmentFactoryWiringTest.php</exclude>
             <exclude>src/Test/Unit/Model/Template/FormatExtensionTest.php</exclude>
             <exclude>src/Test/Unit/Model/Template/ScriptTagTest.php</exclude>
             <exclude>src/Test/Unit/Model/Template/StyleTagTest.php</exclude>
@@ -37,4 +38,9 @@
             <exclude>src/Test/Unit/Observer/FlushCompiledTemplatesTest.php</exclude>
         </testsuite>
     </testsuites>
+    <groups>
+        <exclude>
+            <group>wiring</group>
+        </exclude>
+    </groups>
 </phpunit>

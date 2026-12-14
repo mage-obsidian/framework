@@ -13,7 +13,7 @@ import {
 import getFilesFromFolders, { type FolderSearchConfig } from "../utils/findComponents.ts";
 import { getThemeChain, getThemeChainFromRoot } from "./themeChain.ts";
 import fs from "fs";
-import deepmerge from "deepmerge";
+import { mergeConfig } from "./mergeConfig.ts";
 
 export type FileMap = Record<string, string>;
 export type ModuleConfig = Record<string, unknown>;
@@ -239,8 +239,10 @@ async function getModuleConfigByThemeConfig(
         await Promise.all(modules.map((moduleName) => resolveModuleConfig(moduleName, themeName)))
     ).filter((config): config is ModuleConfig => config !== null);
 
-    const modulesConfig: ModuleConfig =
-        resolvedConfigs.length === 0 ? {} : deepmerge.all<ModuleConfig>(resolvedConfigs);
+    const modulesConfig: ModuleConfig = resolvedConfigs.reduce<ModuleConfig>(
+        (merged, config) => mergeConfig<ModuleConfig>(merged, config),
+        {},
+    );
 
     moduleConfigByThemeCache.set(key, modulesConfig);
     return modulesConfig;

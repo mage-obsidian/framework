@@ -6,7 +6,7 @@
         {
             "id": "release-train-4-5",
             "wave": 0,
-            "status": "in_progress",
+            "status": "merged",
             "repos": [
                 "framework",
                 "storefront",
@@ -18,7 +18,7 @@
         {
             "id": "verification-harness-and-supply-chain",
             "wave": 0,
-            "status": "in_progress",
+            "status": "merged",
             "repos": [
                 "framework",
                 "storefront",
@@ -30,7 +30,7 @@
         {
             "id": "runtime-store-context-and-theme-scope",
             "wave": 0,
-            "status": "in_progress",
+            "status": "merged",
             "repos": [
                 "framework",
                 "storefront",

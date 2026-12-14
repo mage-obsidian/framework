@@ -82,6 +82,34 @@ describe("parseSiteConfig", () => {
             "https://shop.test/cookie/index/noCookies/",
         );
     });
+
+    it("reads a SiteConfig v2 block through the unified store reader", () => {
+        const parsed = parseSiteConfig(
+            JSON.stringify({
+                ...config(),
+                version: 2,
+                storeId: 5,
+                storeCode: "es",
+                baseUrl: "https://shop.test/es/",
+                locale: "es_ES",
+                currency: {
+                    code: "EUR",
+                    precision: 2,
+                    decimalSymbol: ",",
+                    groupSymbol: ".",
+                    groupLength: 3,
+                    pattern: "%s €",
+                },
+            }),
+        );
+
+        expect(parsed).toEqual({
+            ...config(),
+            version: 2,
+            storeId: 5,
+            currency: "EUR",
+        });
+    });
 });
 
 describe("readSiteConfig", () => {

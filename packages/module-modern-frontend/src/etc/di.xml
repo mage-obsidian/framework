@@ -238,4 +238,9 @@
         <plugin name="mageObsidian_recordBlockPolicies"
                 type="MageObsidian\ModernFrontend\Plugin\Csp\RecordBlockPolicies"/>
     </type>
+    <type name="MageObsidian\ModernFrontend\Service\Theme\ObsidianThemeDetector">
+        <arguments>
+            <argument name="design" xsi:type="object">Magento\Framework\View\DesignInterface\Proxy</argument>
+        </arguments>
+    </type>
 </config>

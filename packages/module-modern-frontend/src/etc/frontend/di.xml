@@ -82,4 +82,13 @@
         <plugin name="mageObsidian_nonBlockingHeadIncludes"
                 type="MageObsidian\ModernFrontend\Plugin\View\Page\Config\NonBlockingIncludes"/>
     </type>
+    <type name="Magento\Customer\CustomerData\SectionPoolInterface">
+        <plugin name="mageObsidian_filterObsidianSections"
+                type="MageObsidian\ModernFrontend\Plugin\CustomerData\FilterObsidianSections"/>
+    </type>
+    <type name="MageObsidian\ModernFrontend\Plugin\CustomerData\FilterObsidianSections">
+        <arguments>
+            <argument name="obsidianOnlySections" xsi:type="array"/>
+        </arguments>
+    </type>
 </config>

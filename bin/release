@@ -20,6 +20,7 @@ if [[ "$(git rev-parse HEAD)" == "$(git rev-parse "engine-$VERSION")" ]]; then
 else
     CANDIDATE_COMMIT="$(git rev-parse HEAD)"
 fi
+bin/release-line check "$VERSION"
 bin/release-candidate-check "$VERSION" framework "$CANDIDATE_COMMIT"
 
 restore() { git checkout -q -- packages; }

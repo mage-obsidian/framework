@@ -2,13 +2,38 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, 'release/*']
   pull_request:
 
 permissions:
   contents: read
 
 jobs:
+  hotfix-sync:
+    name: Hotfix sync
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Verify 4.4 hotfixes are merged
+        run: |
+          git fetch origin --tags
+          git fetch origin +refs/heads/master:refs/remotes/origin/master
+          latest_tag="$(git tag -l '4.4.*' --sort=-version:refname | head -n 1)"
+          if [[ -n "$latest_tag" ]]; then
+            git merge-base --is-ancestor "$latest_tag" HEAD || {
+              echo "HEAD does not contain latest 4.4 hotfix tag $latest_tag" >&2
+              exit 1
+            }
+          fi
+          if [[ "${GITHUB_REF:-}" == refs/heads/release/* || "${GITHUB_BASE_REF:-}" == release/* || -z "$latest_tag" ]]; then
+            git merge-base --is-ancestor origin/master HEAD || {
+              echo "HEAD does not contain origin/master" >&2
+              exit 1
+            }
+          fi
+
   monorepo:
     name: Monorepo consistency
     runs-on: ubuntu-latest
@@ -23,6 +48,8 @@ jobs:
       - run: vendor/bin/monorepo-builder validate
       - run: vendor/bin/phpunit --testsuite "Monorepo tooling"
       - run: bin/precommit-config --check
+      - name: Release train manifest schema is valid
+        run: bin/release-line validate release/4.5.json
       - name: Package manifests are valid
         run: for manifest in packages/*/composer.json; do composer validate --no-check-publish --no-check-lock "$manifest"; done
 

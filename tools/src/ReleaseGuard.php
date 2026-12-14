@@ -40,6 +40,8 @@ final class ReleaseGuard
                 foreach ($manifest[$section] ?? [] as $dependency => $required) {
                     if (in_array($dependency, $internal, true) && $required !== $constraint) {
                         $violations[] = sprintf('%s requires %s %s, expected %s', $directory, $dependency, $required, $constraint);
+                    } elseif (is_string($required) && self::isDevConstraint($required)) {
+                        $violations[] = sprintf('%s requires %s %s, dev constraints are not allowed in a release', $directory, $dependency, $required);
                     }
                 }
             }
@@ -103,5 +105,10 @@ final class ReleaseGuard
         ksort($manifests);
 
         return $manifests;
+    }
+
+    private static function isDevConstraint(string $constraint): bool
+    {
+        return preg_match('/(^|[\s|,])dev-|(\.x-dev|@dev)($|[\s|,])/i', $constraint) === 1;
     }
 }

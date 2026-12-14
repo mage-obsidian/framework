@@ -10,6 +10,7 @@ TAG="engine-$VERSION"
 ENGINE="$(jq -r .name packages/js-package-utils/package.json)"
 
 bin/release-preflight "$TAG"
+bin/release-line check "$VERSION"
 bin/release-candidate-check "$VERSION" framework
 if npm view "$ENGINE@$VERSION" version >/dev/null 2>&1; then
     echo "$ENGINE@$VERSION is already on npm; run bin/release $VERSION" >&2

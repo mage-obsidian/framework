@@ -134,6 +134,31 @@ final class ReleaseGuardTest extends TestCase
         );
     }
 
+    public function testAnInternal45xDevConstraintIsRejectedWhenCutting450(): void
+    {
+        $this->composer('core', 'mage-obsidian/core', []);
+        $this->composer('cli', 'mage-obsidian/cli', ['mage-obsidian/core' => '4.5.x-dev']);
+        $this->npm('engine', '4.5.0', null);
+        $this->harness('^4.5.0', '4.5.0');
+
+        self::assertSame(
+            ['cli requires mage-obsidian/core 4.5.x-dev, expected ^4.5'],
+            ReleaseGuard::violations($this->root, '4.5.0'),
+        );
+    }
+
+    public function testAnExternal45xDevConstraintIsRejectedWhenCutting450(): void
+    {
+        $this->composer('catalog', 'mage-obsidian/module-catalog', ['mage-obsidian/module-modern-frontend' => '4.5.x-dev']);
+        $this->npm('engine', '4.5.0', null);
+        $this->harness('^4.5.0', '4.5.0');
+
+        self::assertSame(
+            ['catalog requires mage-obsidian/module-modern-frontend 4.5.x-dev, dev constraints are not allowed in a release'],
+            ReleaseGuard::violations($this->root, '4.5.0'),
+        );
+    }
+
     private function composer(string $directory, string $name, array $require, string $alias = '4.x-dev'): void
     {
         $this->write($directory . '/composer.json', [

@@ -1,0 +1,95 @@
+#!/usr/bin/env php
+<?php
+/**
+ * This file is part of the MageObsidian - ModernFrontend project.
+ *
+ * SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
+ * SPDX-License-Identifier: MIT
+ */
+
+declare(strict_types=1);
+
+use MageObsidian\Monorepo\ReleaseLine;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+$root = dirname(__DIR__);
+$command = $argv[1] ?? '';
+
+if ($command === 'check') {
+    $version = $argv[2] ?? '';
+    if ($version === '' || str_starts_with($version, '-')) {
+        fwrite(STDERR, "usage: bin/release-line check X.Y.Z [--branch BRANCH] [--manifest-dir DIR]\n");
+        exit(2);
+    }
+
+    $branch = null;
+    $manifestDir = $root . '/release';
+    $count = count($argv);
+    for ($i = 3; $i < $count; $i++) {
+        $arg = $argv[$i];
+        if ($arg === '--branch' && isset($argv[$i + 1])) {
+            $branch = $argv[++$i];
+        } elseif (str_starts_with($arg, '--branch=')) {
+            $branch = substr($arg, strlen('--branch='));
+        } elseif ($arg === '--manifest-dir' && isset($argv[$i + 1])) {
+            $manifestDir = $argv[++$i];
+        } elseif (str_starts_with($arg, '--manifest-dir=')) {
+            $manifestDir = substr($arg, strlen('--manifest-dir='));
+        } else {
+            fwrite(STDERR, sprintf("unknown option: %s\n", $arg));
+            exit(2);
+        }
+    }
+
+    if ($branch === null) {
+        $envBranch = getenv('MAGE_OBSIDIAN_RELEASE_BRANCH');
+        $branch = is_string($envBranch) && $envBranch !== ''
+            ? $envBranch
+            : trim((string) shell_exec('git -C ' . escapeshellarg($root) . ' symbolic-ref --short -q HEAD'));
+    }
+
+    $violations = array_values(array_filter([
+        ReleaseLine::branchViolation($version, $branch, $manifestDir),
+        ReleaseLine::trainViolation($version, $manifestDir),
+    ]));
+
+    foreach ($violations as $violation) {
+        fwrite(STDERR, $violation . "\n");
+    }
+
+    exit($violations === [] ? 0 : 1);
+}
+
+if ($command === 'validate') {
+    $target = $argv[2] ?? '';
+    $files = [];
+    if ($target !== '') {
+        $files[] = str_starts_with($target, '/') ? $target : $root . '/' . $target;
+    } else {
+        $files = glob($root . '/release/*.json') ?: [];
+    }
+
+    if ($files === []) {
+        fwrite(STDERR, "no release train manifests found to validate\n");
+        exit(1);
+    }
+
+    $violations = [];
+    foreach ($files as $file) {
+        $basename = basename($file, '.json');
+        $expectedLine = preg_match('/^\d+\.\d+$/', $basename) === 1 ? $basename : null;
+        foreach (ReleaseLine::validateManifestFile($file, $expectedLine) as $violation) {
+            $violations[] = sprintf('%s: %s', $file, $violation);
+        }
+    }
+
+    foreach ($violations as $violation) {
+        fwrite(STDERR, $violation . "\n");
+    }
+
+    exit($violations === [] ? 0 : 1);
+}
+
+fwrite(STDERR, "usage: bin/release-line <check X.Y.Z|validate [PATH]>\n");
+exit(2);

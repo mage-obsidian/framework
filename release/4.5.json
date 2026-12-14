@@ -1,0 +1,156 @@
+{
+    "line": "4.5",
+    "baseBranch": "master",
+    "integrationBranch": "release/4.5",
+    "changes": [
+        {
+            "id": "release-train-4-5",
+            "wave": 0,
+            "status": "in_progress",
+            "repos": [
+                "framework",
+                "storefront",
+                "theme-default",
+                "storefront-verification",
+                "docs"
+            ]
+        },
+        {
+            "id": "verification-harness-and-supply-chain",
+            "wave": 0,
+            "status": "in_progress",
+            "repos": [
+                "framework",
+                "storefront",
+                "theme-default",
+                "storefront-verification",
+                "docs"
+            ]
+        },
+        {
+            "id": "runtime-store-context-and-theme-scope",
+            "wave": 0,
+            "status": "in_progress",
+            "repos": [
+                "framework",
+                "storefront",
+                "docs"
+            ]
+        },
+        {
+            "id": "framework-contract-build-and-vite-pipeline",
+            "wave": 1,
+            "status": "planned",
+            "repos": [
+                "framework",
+                "docs"
+            ]
+        },
+        {
+            "id": "framework-twig-cms-and-compatibility",
+            "wave": 1,
+            "status": "planned",
+            "repos": [
+                "framework",
+                "docs"
+            ]
+        },
+        {
+            "id": "framework-session-fragments-and-i18n",
+            "wave": 1,
+            "status": "planned",
+            "repos": [
+                "framework",
+                "docs"
+            ]
+        },
+        {
+            "id": "framework-csp-cdn-and-edge-cache",
+            "wave": 1,
+            "status": "planned",
+            "repos": [
+                "framework",
+                "docs"
+            ]
+        },
+        {
+            "id": "storefront-account-forms-attributes-and-a11y",
+            "wave": 2,
+            "status": "planned",
+            "repos": [
+                "storefront",
+                "theme-default",
+                "docs"
+            ]
+        },
+        {
+            "id": "storefront-money-availability-and-containers",
+            "wave": 2,
+            "status": "planned",
+            "repos": [
+                "storefront",
+                "theme-default",
+                "docs"
+            ]
+        },
+        {
+            "id": "storefront-analytics-events",
+            "wave": 2,
+            "status": "planned",
+            "repos": [
+                "storefront",
+                "docs"
+            ]
+        },
+        {
+            "id": "storefront-catalog-performance-buyform-and-integrations",
+            "wave": 3,
+            "status": "planned",
+            "repos": [
+                "storefront",
+                "theme-default",
+                "docs"
+            ]
+        },
+        {
+            "id": "storefront-checkout-payments-slots-and-pickup",
+            "wave": 3,
+            "status": "planned",
+            "repos": [
+                "storefront",
+                "theme-default",
+                "docs"
+            ]
+        },
+        {
+            "id": "storefront-themes-emails-and-order-comms",
+            "wave": 3,
+            "status": "planned",
+            "repos": [
+                "storefront",
+                "theme-default",
+                "docs"
+            ]
+        },
+        {
+            "id": "docs-convergence-and-cloud-guides",
+            "wave": 4,
+            "status": "planned",
+            "repos": [
+                "docs"
+            ]
+        },
+        {
+            "id": "release-exit-gate-4-5",
+            "wave": 4,
+            "status": "planned",
+            "repos": [
+                "framework",
+                "storefront",
+                "theme-default",
+                "storefront-verification",
+                "docs"
+            ]
+        }
+    ]
+}

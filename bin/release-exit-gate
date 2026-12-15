@@ -1,0 +1,95 @@
+#!/usr/bin/env php
+<?php
+/**
+ * This file is part of the MageObsidian - ModernFrontend project.
+ *
+ * SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
+ * SPDX-License-Identifier: MIT
+ */
+
+declare(strict_types=1);
+
+use MageObsidian\Monorepo\ExitGate\PharArchiveInspector;
+use MageObsidian\Monorepo\ExitGate\ProcessCommandRunner;
+use MageObsidian\Monorepo\ExitGate\SystemClock;
+use MageObsidian\Monorepo\ReleaseExitGate;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+const USAGE = "usage: bin/release-exit-gate [manifest-path] [--json] [--step STEP-ID] [--path KEY=DIR]...\n";
+
+$root = dirname(__DIR__);
+$manifestPath = null;
+$json = false;
+$step = null;
+$paths = [];
+
+$count = count($argv);
+for ($i = 1; $i < $count; $i++) {
+    $arg = $argv[$i];
+    if ($arg === '--json') {
+        $json = true;
+    } elseif ($arg === '--step' && isset($argv[$i + 1])) {
+        $step = $argv[++$i];
+    } elseif (str_starts_with($arg, '--step=')) {
+        $step = substr($arg, strlen('--step='));
+    } elseif ($arg === '--path' && isset($argv[$i + 1])) {
+        $pair = $argv[++$i];
+        [$key, $value] = array_pad(explode('=', $pair, 2), 2, '');
+        if ($key === '' || $value === '') {
+            fwrite(STDERR, sprintf("invalid --path %s, expected KEY=DIR\n", $pair));
+            exit(2);
+        }
+        $paths[$key] = $value;
+    } elseif (!str_starts_with($arg, '-') && $manifestPath === null) {
+        $manifestPath = $arg;
+    } else {
+        fwrite(STDERR, sprintf("unknown option: %s\n%s", $arg, USAGE));
+        exit(2);
+    }
+}
+
+$manifestPath ??= $root . '/release/4.5.json';
+if (!str_starts_with($manifestPath, '/')) {
+    $relative = getcwd() . '/' . $manifestPath;
+    $manifestPath = is_file($relative) ? $relative : $root . '/' . $manifestPath;
+}
+if (!is_file($manifestPath)) {
+    fwrite(STDERR, sprintf("manifest %s does not exist\n", $manifestPath));
+    exit(2);
+}
+
+try {
+    $manifest = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
+} catch (Throwable $e) {
+    fwrite(STDERR, sprintf("manifest %s is unreadable JSON: %s\n", $manifestPath, $e->getMessage()));
+    exit(2);
+}
+
+$workDirectory = $root . '/.claude-tmp/release-exit-gate-' . getmypid();
+
+try {
+    $gate = new ReleaseExitGate(
+        is_array($manifest) ? $manifest : [],
+        $manifestPath,
+        $root,
+        new ProcessCommandRunner(),
+        new SystemClock(),
+        new PharArchiveInspector(),
+        $workDirectory,
+        $paths,
+    );
+} catch (InvalidArgumentException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(2);
+}
+
+$report = $gate->evaluate($step);
+
+if (is_dir($workDirectory)) {
+    exec('rm -rf ' . escapeshellarg($workDirectory));
+}
+
+fwrite(STDOUT, $json ? $report->toJson() . "\n" : $report->render());
+
+exit($report->passed() ? 0 : 1);

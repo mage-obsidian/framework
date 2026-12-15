@@ -9,6 +9,9 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Model\Template\Extension;
 
+use DateTime;
+use DateTimeInterface;
+use DateTimeZone;
 use IntlDateFormatter;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Filter\StripTags;
@@ -17,6 +20,7 @@ use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
 use Magento\Framework\UrlInterface;
 use Magento\Store\Model\ScopeInterface;
 use Magento\Store\Model\StoreManagerInterface;
+use Throwable;
 use Twig\Extension\AbstractExtension;
 use Twig\TwigFilter;
 use Twig\TwigFunction;
@@ -70,6 +74,11 @@ class FormatExtension extends AbstractExtension
                     => $this->formatDate($value, $format, $part)
             ),
             new TwigFilter(
+                'stored_date',
+                fn(mixed $value, string $format = 'medium', string $part = 'date'): string
+                    => $this->storedDate($value, $format, $part)
+            ),
+            new TwigFilter(
                 'strip_tags',
                 fn(mixed $value): string => $value === null ? '' : $this->stripTags->filter((string)$value)
             ),
@@ -105,18 +114,94 @@ class FormatExtension extends AbstractExtension
         return $this->localeFormatter->formatNumber($value + 0);
     }
 
-    /**
-     * Normalize the input to the store timezone and format with locale-aware Intl
-     * styles. `part` selects which components to show: date | time | datetime.
-     */
+    public function storedDate(mixed $value, string $format = 'medium', string $part = 'date'): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+
+        if ($value instanceof DateTimeInterface) {
+            $utc = DateTime::createFromInterface($value)->setTimezone(new DateTimeZone('UTC'));
+        } elseif (is_string($value)) {
+            $raw = trim($value);
+            if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+                return '';
+            }
+            $utc = $this->parseUtcTimestamp($raw);
+            if ($utc === null) {
+                return '';
+            }
+        } else {
+            return '';
+        }
+
+        return $this->formatLocalizedDate($this->timezone->date($utc), $format, $part);
+    }
+
     private function formatDate(mixed $value, string $format, string $part): string
     {
         if ($value === null || $value === '') {
             return '';
         }
 
+        if ($value instanceof DateTimeInterface) {
+            return $this->formatLocalizedDate($this->timezone->date(DateTime::createFromInterface($value)), $format, $part);
+        }
+
+        if (is_string($value)) {
+            $raw = trim($value);
+            if ($raw === '' || str_starts_with($raw, '0000-00-00')) {
+                return '';
+            }
+            if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $raw) === 1) {
+                return $this->storedDate($raw, $format, $part);
+            }
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $raw) === 1) {
+                $parsed = $this->parseExactDate('!Y-m-d', 'Y-m-d', $raw);
+                if ($parsed === null) {
+                    return '';
+                }
+
+                return $this->formatLocalizedDate($this->timezone->date($parsed), $format, $part);
+            }
+        }
+
+        try {
+            $date = $this->timezone->date($value);
+        } catch (Throwable) {
+            return '';
+        }
+
+        return $this->formatLocalizedDate($date, $format, $part);
+    }
+
+    private function parseUtcTimestamp(string $raw): ?DateTime
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $raw) !== 1) {
+            return null;
+        }
+
+        return $this->parseExactDate('!Y-m-d H:i:s', 'Y-m-d H:i:s', $raw);
+    }
+
+    private function parseExactDate(string $createFormat, string $roundTripFormat, string $raw): ?DateTime
+    {
+        $parsed = DateTime::createFromFormat($createFormat, $raw, new DateTimeZone('UTC'));
+        $errors = DateTime::getLastErrors();
+        if (
+            $parsed === false
+            || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))
+            || $parsed->format($roundTripFormat) !== $raw
+        ) {
+            return null;
+        }
+
+        return $parsed;
+    }
+
+    private function formatLocalizedDate(DateTimeInterface $date, string $format, string $part): string
+    {
         $style = self::DATE_FORMATS[$format] ?? IntlDateFormatter::MEDIUM;
-        $date = $this->timezone->date($value);
 
         return match ($part) {
             'time' => $this->timezone->formatDateTime($date, IntlDateFormatter::NONE, $style),

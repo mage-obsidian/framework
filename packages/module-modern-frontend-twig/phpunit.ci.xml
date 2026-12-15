@@ -36,6 +36,7 @@
             <exclude>src/Test/Unit/Model/Cache/Type/CompiledTemplatesTest.php</exclude>
             <exclude>src/Test/Unit/Plugin/App/Cache/FlushCompiledTemplatesTest.php</exclude>
             <exclude>src/Test/Unit/Observer/FlushCompiledTemplatesTest.php</exclude>
+            <exclude>src/Test/Unit/Cron/PruneCompiledTemplatesTest.php</exclude>
         </testsuite>
     </testsuites>
     <groups>

@@ -65,6 +65,7 @@
     <type name="MageObsidian\ModernFrontendCli\Console\Command\FrontendDoctorCommand">
         <arguments>
             <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            <argument name="moduleCoverage" xsi:type="object">MageObsidian\ModernFrontend\Service\Dev\ModuleCoverageProvider</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontendCli\Console\Command\FrontendDevCommand">
@@ -75,6 +76,11 @@
     <type name="MageObsidian\ModernFrontendCli\Console\Command\CriticalCssCommand">
         <arguments>
             <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+        </arguments>
+    </type>
+    <type name="MageObsidian\ModernFrontendCli\Console\Command\CmsJitCommand">
+        <arguments>
+            <argument name="pendingDelta" xsi:type="object">MageObsidian\ModernFrontend\Service\Cms\PendingDelta</argument>
         </arguments>
     </type>
 </config>

@@ -14,3 +14,5 @@ ComponentRegistrar::register(
     __DIR__
 );
 
+require_once __DIR__ . '/cli_commands.php';
+

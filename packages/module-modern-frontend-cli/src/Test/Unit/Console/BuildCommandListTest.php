@@ -51,8 +51,13 @@ class BuildCommandListTest extends TestCase
     public function testCliCommandsFileRegistersBuildCommandListAndIsAutoloaded(): void
     {
         require __DIR__ . '/../../../cli_commands.php';
+        require __DIR__ . '/../../../cli_commands.php';
 
-        $this->assertContains(BuildCommandList::class, CommandLocator::getCommands());
+        $matches = array_values(array_filter(
+            CommandLocator::getCommands(),
+            static fn (string $class): bool => $class === BuildCommandList::class
+        ));
+        $this->assertSame([BuildCommandList::class], $matches);
 
         $composer = json_decode(
             (string)file_get_contents(__DIR__ . '/../../../../composer.json'),

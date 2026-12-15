@@ -175,7 +175,8 @@ final class ReleaseExitGateTest extends TestCase
         $result = $this->gate()->evaluateOpenSpec();
 
         self::assertSame([], $result->violations);
-        self::assertTrue($this->runner->ran('openspec validate --all --strict'));
+        self::assertTrue($this->runner->ran('openspec validate --all'));
+        self::assertTrue($this->runner->ran('openspec validate cap-release-train-4-5 --type spec --strict'));
     }
 
     public function testCriterionOneFailsWhileAChangeIsStillOpen(): void
@@ -208,11 +209,31 @@ final class ReleaseExitGateTest extends TestCase
         $this->assertFails($this->gate()->evaluateOpenSpec(), 'spec "cap-storefront-analytics-events" of archived change "storefront-analytics-events" is not synced');
     }
 
+    public function testCriterionOneSupportsNestedDomainCapabilityPaths(): void
+    {
+        $nestedArchive = $this->dir . '/workspace/openspec/changes/archive/2026-12-01-release-train-4-5/specs/release-train/guard';
+        mkdir($nestedArchive, 0777, true);
+        file_put_contents($nestedArchive . '/spec.md', "# spec\n");
+
+        $this->assertFails($this->gate()->evaluateOpenSpec(), 'spec "release-train/guard" of archived change "release-train-4-5" is not synced');
+
+        $nestedMain = $this->dir . '/workspace/openspec/specs/release-train/guard';
+        mkdir($nestedMain, 0777, true);
+        file_put_contents($nestedMain . '/spec.md', "# spec\n");
+
+        $manifest = $this->manifest;
+        $manifest['openspec']['strictSyncedSpecs'] = true;
+        $result = $this->gate($manifest)->evaluateOpenSpec();
+
+        self::assertSame([], $result->violations);
+        self::assertTrue($this->runner->ran('openspec validate release-train/guard --type spec --strict'));
+    }
+
     public function testCriterionOneFailsWhenStrictValidationFails(): void
     {
         $this->runner->on('openspec validate', 1, "Totals: 1 failed\n");
 
-        $this->assertFails($this->gate()->evaluateOpenSpec(), 'openspec validate --all --strict failed (exit 1)');
+        $this->assertFails($this->gate()->evaluateOpenSpec(), 'openspec validate --all failed (exit 1)');
     }
 
     public function testCriterionOneFailsWhenTheChangeCountDrifts(): void

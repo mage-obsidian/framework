@@ -19,6 +19,9 @@ use MageObsidian\Monorepo\ExitGate\CommandResult;
 use MageObsidian\Monorepo\ExitGate\CommandRunnerInterface;
 use MageObsidian\Monorepo\ExitGate\CriterionResult;
 use MageObsidian\Monorepo\ExitGate\GateReport;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 use Throwable;
 
 final class ReleaseExitGate
@@ -149,6 +152,7 @@ final class ReleaseExitGate
         $specsDir = $root . '/' . trim((string) $config['specsDir'], '/');
         $archived = $this->archivedChangeDirectories($archiveDir);
 
+        $syncedCapabilities = [];
         foreach ($required as $id) {
             if (is_dir($changesDir . '/' . $id)) {
                 $violations[] = sprintf('change "%s" is still open under %s', $id, $changesDir . '/' . $id);
@@ -159,9 +163,11 @@ final class ReleaseExitGate
                 $violations[] = sprintf('change "%s" is not archived under %s', $id, $archiveDir);
                 continue;
             }
-            foreach (glob($archivedDir . '/specs/*', GLOB_ONLYDIR) ?: [] as $capability) {
-                if (!is_file($specsDir . '/' . basename($capability) . '/spec.md')) {
-                    $violations[] = sprintf('spec "%s" of archived change "%s" is not synced into %s', basename($capability), $id, $specsDir);
+            foreach ($this->specCapabilities($archivedDir . '/specs') as $capability) {
+                if (!is_file($specsDir . '/' . $capability . '/spec.md')) {
+                    $violations[] = sprintf('spec "%s" of archived change "%s" is not synced into %s', $capability, $id, $specsDir);
+                } else {
+                    $syncedCapabilities[$capability] = true;
                 }
             }
         }
@@ -169,6 +175,15 @@ final class ReleaseExitGate
         $validation = $this->runner->run((array) $config['validateCommand'], $root);
         if (!$validation->succeeded()) {
             $violations[] = sprintf('%s failed (exit %d): %s', implode(' ', (array) $config['validateCommand']), $validation->exitCode, $this->tail($validation->output));
+        }
+
+        if (($config['strictSyncedSpecs'] ?? false) === true) {
+            foreach (array_keys($syncedCapabilities) as $capability) {
+                $strict = $this->runner->run(['openspec', 'validate', $capability, '--type', 'spec', '--strict'], $root);
+                if (!$strict->succeeded()) {
+                    $violations[] = sprintf('openspec validate %s --type spec --strict failed (exit %d): %s', $capability, $strict->exitCode, $this->tail($strict->output));
+                }
+            }
         }
 
         return $this->result(1, $violations);
@@ -901,6 +916,33 @@ final class ReleaseExitGate
         }
 
         return $archived;
+    }
+
+    private function specCapabilities(string $specsRoot): array
+    {
+        if (!is_dir($specsRoot)) {
+            return [];
+        }
+
+        $capabilities = [];
+        $prefix = rtrim($specsRoot, '/') . '/';
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($specsRoot));
+        foreach ($iterator as $file) {
+            if (!$file instanceof SplFileInfo || !$file->isFile() || $file->getFilename() !== 'spec.md') {
+                continue;
+            }
+            $dir = dirname($file->getPathname());
+            if (!str_starts_with($dir, $prefix)) {
+                continue;
+            }
+            $relative = substr($dir, strlen($prefix));
+            if ($relative !== '') {
+                $capabilities[] = $relative;
+            }
+        }
+        sort($capabilities);
+
+        return $capabilities;
     }
 
     private function monorepoBuilderViolations(array $config): array

@@ -40,7 +40,7 @@
         {
             "id": "framework-contract-build-and-vite-pipeline",
             "wave": 1,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "framework",
                 "docs"
@@ -49,7 +49,7 @@
         {
             "id": "framework-twig-cms-and-compatibility",
             "wave": 1,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "framework",
                 "docs"
@@ -58,7 +58,7 @@
         {
             "id": "framework-session-fragments-and-i18n",
             "wave": 1,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "framework",
                 "docs"
@@ -67,7 +67,7 @@
         {
             "id": "framework-csp-cdn-and-edge-cache",
             "wave": 1,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "framework",
                 "docs"

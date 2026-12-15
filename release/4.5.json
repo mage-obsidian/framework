@@ -152,5 +152,283 @@
                 "docs"
             ]
         }
+    ],
+    "version": "4.5.0",
+    "docsBranch": "develop",
+    "exitCriteria": [
+        {
+            "id": 1,
+            "key": "openspec",
+            "title": "OpenSpec closure",
+            "required": true
+        },
+        {
+            "id": 2,
+            "key": "candidate-gate",
+            "title": "Candidate gate and golden cell",
+            "required": true
+        },
+        {
+            "id": 3,
+            "key": "storefront-verification",
+            "title": "Storefront verification",
+            "required": true
+        },
+        {
+            "id": 4,
+            "key": "wiring",
+            "title": "Matrix @group wiring",
+            "required": true
+        },
+        {
+            "id": 5,
+            "key": "supply-chain",
+            "title": "Packaging and supply chain",
+            "required": true
+        },
+        {
+            "id": 6,
+            "key": "docs",
+            "title": "Documentation gate",
+            "required": true
+        },
+        {
+            "id": 7,
+            "key": "demo-rehearsal",
+            "title": "Demo deploy rehearsal",
+            "required": true
+        },
+        {
+            "id": 8,
+            "key": "release-sequence",
+            "title": "Ordered cut sequence",
+            "required": true
+        }
+    ],
+    "repositories": {
+        "framework": {
+            "path": ".",
+            "branch": "release/4.5",
+            "commitKey": "framework"
+        },
+        "storefront": {
+            "path": "../storefront",
+            "branch": "release/4.5",
+            "commitKey": "storefront"
+        },
+        "theme-default": {
+            "path": "../theme-default",
+            "branch": "release/4.5",
+            "commitKey": "theme_default"
+        },
+        "storefront-verification": {
+            "path": "../storefront-verification",
+            "branch": "release/4.5"
+        },
+        "docs": {
+            "path": "../docs",
+            "branch": "develop"
+        }
+    },
+    "openspec": {
+        "root": "..",
+        "changesDir": "openspec/changes",
+        "archiveDir": "openspec/changes/archive",
+        "specsDir": "openspec/specs",
+        "expectedChanges": 15,
+        "validateCommand": [
+            "openspec",
+            "validate",
+            "--all",
+            "--strict"
+        ]
+    },
+    "candidateGate": {
+        "profile": "pairwise",
+        "version": "4.5.0",
+        "maxAgeSeconds": 86400,
+        "repositories": [
+            "framework",
+            "storefront",
+            "theme-default"
+        ],
+        "golden": {
+            "required": true,
+            "repo": "framework",
+            "checkName": "Golden Cell"
+        }
+    },
+    "storefrontVerification": {
+        "repo": "storefront-verification",
+        "environments": {
+            "dev": "full",
+            "ee": "smoke",
+            "mageos": "full"
+        },
+        "receiptPattern": "release-receipts/{version}/{env}.json",
+        "maxCspViolations": 0,
+        "enforcePerfBudgets": true,
+        "perfBudgetsPath": "perf/budgets.json",
+        "knownGapsPath": "registry/known-gaps.json",
+        "knownGapsBlockingStatuses": [
+            "open"
+        ]
+    },
+    "wiring": {
+        "requireEveryMatrixCell": true,
+        "group": "wiring"
+    },
+    "supplyChain": {
+        "monorepoBuilder": {
+            "repos": [
+                "framework",
+                "storefront"
+            ]
+        },
+        "archive": {
+            "repos": [
+                "framework",
+                "storefront"
+            ],
+            "packagesGlob": "packages/*",
+            "requiredFiles": [
+                "LICENSE",
+                "NOTICE"
+            ],
+            "exemptPackages": []
+        },
+        "audit": {
+            "exceptionsPath": ".github/audit-exceptions.json",
+            "commands": [
+                {
+                    "repo": "framework",
+                    "argv": [
+                        "node",
+                        "tools/audit-exceptions-check.mjs",
+                        "--composer",
+                        "--pnpm",
+                        "packages/js-package-utils",
+                        "--pnpm",
+                        "packages/component-modern-frontend/vite",
+                        "--pnpm",
+                        "packages/module-modern-frontend"
+                    ]
+                }
+            ]
+        },
+        "npmProvenance": {
+            "repo": "framework",
+            "package": "packages/js-package-utils",
+            "workflow": ".github/workflows/release.yml",
+            "workflowMustContain": [
+                "id-token: write"
+            ]
+        }
+    },
+    "docs": {
+        "repo": "docs",
+        "checks": [
+            "parity",
+            "voseo",
+            "links",
+            "links_internal",
+            "phrases",
+            "redirects"
+        ],
+        "strictBuild": true
+    },
+    "demoRehearsal": {
+        "allowedModes": [
+            "dry-run",
+            "rehearsal-slot"
+        ],
+        "maxAgeSeconds": 86400,
+        "repositories": [
+            "framework",
+            "storefront",
+            "theme-default"
+        ]
+    },
+    "releaseSequence": [
+        {
+            "id": "framework:engine",
+            "repo": "framework",
+            "command": "bin/release-engine 4.5.0",
+            "completion": {
+                "type": "git-tag",
+                "tag": "engine-4.5.0"
+            }
+        },
+        {
+            "id": "framework:packages",
+            "repo": "framework",
+            "command": "bin/release 4.5.0",
+            "requires": [
+                {
+                    "type": "npm-package",
+                    "name": "mage-obsidian",
+                    "version": "4.5.0"
+                }
+            ],
+            "completion": {
+                "type": "git-tag",
+                "tag": "4.5.0"
+            }
+        },
+        {
+            "id": "storefront:packages",
+            "repo": "storefront",
+            "command": "bin/release 4.5.0",
+            "completion": {
+                "type": "git-tag",
+                "tag": "4.5.0"
+            }
+        },
+        {
+            "id": "theme-default:tag",
+            "repo": "theme-default",
+            "command": "git tag 4.5.0 (framework and storefront ^4.5)",
+            "completion": {
+                "type": "git-tag",
+                "tag": "4.5.0"
+            }
+        },
+        {
+            "id": "docs:publish",
+            "repo": "docs",
+            "command": "publish develop to master with the final 4.5.0 changelog",
+            "requires": [
+                {
+                    "type": "file-contains",
+                    "repo": "docs",
+                    "paths": [
+                        "docs/project/changelog.md",
+                        "docs/project/changelog.es.md"
+                    ],
+                    "needle": "## 4.5.0"
+                },
+                {
+                    "type": "file-lacks",
+                    "repo": "docs",
+                    "paths": [
+                        "docs/project/changelog.md"
+                    ],
+                    "needle": "In development"
+                },
+                {
+                    "type": "file-lacks",
+                    "repo": "docs",
+                    "paths": [
+                        "docs/project/changelog.es.md"
+                    ],
+                    "needle": "En desarrollo"
+                }
+            ],
+            "completion": {
+                "type": "branch-merged",
+                "branch": "develop",
+                "into": "master"
+            }
+        }
     ]
 }

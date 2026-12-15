@@ -10,7 +10,7 @@ import islandComponentsPlugin from "./islandComponentsPlugin.ts";
 import interceptorsPlugin from "./interceptorsPlugin.ts";
 import preCompileMagentoFiles from "../core/preCompileMagentoFiles.ts";
 import configResolver from "../core/configResolver.ts";
-import { MAGENTO_ROOT, PRECOMPILED_FOLDER } from "../config/default.ts";
+import { MAGENTO_ROOT, MODULE_WEB_PATH, PRECOMPILED_FOLDER } from "../config/default.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -57,38 +57,57 @@ export function getThemeCacheDir(themeName: string, harnessDir: string = process
     );
 }
 
-/**
- * Build Vite's `server.fs.allow` list from the contract. Modules and themes can
- * live outside the Magento root — e.g. symlinked from a monorepo during dev —
- * in which case their real `src` roots are outside the default allow-list and
- * Vite answers 403 for any file under them. A single 403 on a bootstrap module
- * (such as the i18n runtime) aborts the whole ESM graph, so the page renders
- * unstyled with no components. Deriving the list from each module/theme `src`
- * makes the dev server serve sources wherever they physically live.
- */
+function tryRealpath(candidate: string | undefined | null): string | null {
+    if (!candidate || typeof candidate !== "string") {
+        return null;
+    }
+    try {
+        return fs.realpathSync(candidate);
+    } catch {
+        return null;
+    }
+}
+
 export function getFsAllowList(harnessDir: string, magentoRoot: string = MAGENTO_ROOT): string[] {
-    const themes = configResolver.getThemesConfigArray();
-    const srcRoots = [...configResolver.getModulesConfigArray(), ...themes]
-        .map(([, definition]) => definition?.src)
-        .filter(Boolean);
-    const generatedDirs = [
-        path.resolve(PRECOMPILED_FOLDER),
-        ...themes
-            .map(([, definition]) => definition?.src)
-            .filter(Boolean)
-            .map((src) => configResolver.getOutputDirFromTheme(src)),
-    ];
-    const nodeModules = path.join(harnessDir, "node_modules");
-    const nodeModulesDirs = fs.existsSync(nodeModules)
-        ? [nodeModules, fs.realpathSync(nodeModules)]
-        : [nodeModules];
+    const resolvedMagentoRoot = tryRealpath(magentoRoot) ?? path.resolve(magentoRoot);
     const exposesMagentoRoot = (dir: string): boolean => {
-        const relative = path.relative(dir, magentoRoot);
+        const relative = path.relative(dir, resolvedMagentoRoot);
         return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
     };
-    return [...new Set([...srcRoots, harnessDir, ...nodeModulesDirs, ...generatedDirs])].filter(
-        (dir) => !exposesMagentoRoot(dir),
-    );
+
+    const themes = configResolver.getThemesConfigArray();
+    const moduleWebRoots = configResolver
+        .getModulesConfigArray()
+        .map(([, definition]) => definition?.src)
+        .filter((src): src is string => Boolean(src))
+        .filter((src) => !exposesMagentoRoot(tryRealpath(src) ?? path.resolve(src)))
+        .map((src) => path.join(src, MODULE_WEB_PATH));
+
+    const themeRoots = themes
+        .map(([, definition]) => definition?.src)
+        .filter((src): src is string => Boolean(src))
+        .filter((src) => !exposesMagentoRoot(tryRealpath(src) ?? path.resolve(src)));
+
+    const generatedDirs = [
+        path.resolve(harnessDir, PRECOMPILED_FOLDER),
+        path.resolve(PRECOMPILED_FOLDER),
+        ...themeRoots.map((src) => configResolver.getOutputDirFromTheme(src)),
+    ];
+
+    const candidates = [
+        ...moduleWebRoots,
+        ...themeRoots,
+        harnessDir,
+        path.join(harnessDir, "node_modules"),
+        ...generatedDirs,
+    ];
+
+    const resolved = candidates
+        .map((candidate) => tryRealpath(candidate))
+        .filter((dir): dir is string => dir !== null)
+        .filter((dir) => !exposesMagentoRoot(dir));
+
+    return [...new Set(resolved)];
 }
 
 const escapeGlob = (value: string): string => value.replace(/[\\*?[\]{}()!+@|]/g, "\\$&");

@@ -22,21 +22,16 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
 use MageObsidian\ModernFrontendCli\Utils\CustomSymfonyStyle;
 
 class FrontendHmrCommand extends Command
 {
-    /**
-     * FrontendHmrCommand constructor.
-     *
-     * @param State $state
-     * @param ScopeConfigInterface $scopeConfig
-     * @param WriterInterface $configWriter
-     */
     public function __construct(
         private readonly State $state,
         private readonly ScopeConfigInterface $scopeConfig,
-        private readonly WriterInterface $configWriter
+        private readonly WriterInterface $configWriter,
+        private readonly DevelopmentOnly $developmentOnly
     ) {
         parent::__construct();
     }
@@ -72,6 +67,10 @@ class FrontendHmrCommand extends Command
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        if ($input->getOption('enable') && $this->developmentOnly->refuses($output)) {
+            return Command::FAILURE;
+        }
+
         $io = new CustomSymfonyStyle($input, $output);
 
         try {

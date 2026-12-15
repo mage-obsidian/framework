@@ -16,11 +16,15 @@
     <type name="MageObsidian\ModernFrontend\Service\ModuleList\Loader">
         <arguments>
             <argument name="filesystemDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            <argument name="configFileReader" xsi:type="object">Magento\Framework\App\DeploymentConfig\FileReader</argument>
+            <argument name="deploymentConfig" xsi:type="object">Magento\Framework\App\DeploymentConfig</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontend\Service\ThemeList\Loader">
         <arguments>
             <argument name="filesystemDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            <argument name="configFileReader" xsi:type="object">Magento\Framework\App\DeploymentConfig\FileReader</argument>
+            <argument name="deploymentConfig" xsi:type="object">Magento\Framework\App\DeploymentConfig</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontend\Model\SchemaOrg\PageTypeResolver">
@@ -43,6 +47,8 @@
         <arguments>
             <argument name="formatter" xsi:type="object">Magento\Framework\App\DeploymentConfig\Writer\PhpFormatter</argument>
             <argument name="filesystemDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            <argument name="configFileReader" xsi:type="object">Magento\Framework\App\DeploymentConfig\FileReader</argument>
+            <argument name="deploymentConfig" xsi:type="object">Magento\Framework\App\DeploymentConfig</argument>
         </arguments>
     </type>
 
@@ -92,6 +98,23 @@
             name="validate_file"
             type="MageObsidian\ModernFrontend\Plugin\Deploy\Package\PackageFilePlugin"
         />
+    </type>
+
+    <type name="Magento\Framework\View\Design\FileResolution\Fallback\StaticFile">
+        <plugin
+            name="mageObsidian_isolateGeneratedThemeAssets"
+            type="MageObsidian\ModernFrontend\Plugin\View\Design\FileResolution\Fallback\StaticFilePlugin"
+        />
+    </type>
+
+    <type name="Magento\Framework\View\Asset\ConfigInterface">
+        <plugin name="mageObsidian_skipMinifyHtmlForObsidianThemes"
+                type="MageObsidian\ModernFrontend\Plugin\View\Asset\MinifyHtmlThemePlugin"/>
+    </type>
+    <type name="MageObsidian\ModernFrontend\Plugin\View\Asset\MinifyHtmlThemePlugin">
+        <arguments>
+            <argument name="design" xsi:type="object">Magento\Framework\View\DesignInterface\Proxy</argument>
+        </arguments>
     </type>
 
     <type name="Magento\Deploy\Service\DeployRequireJsConfig">
@@ -153,6 +176,7 @@
     <type name="MageObsidian\ModernFrontend\Plugin\Deploy\Service\DeployViteContentPlugin">
         <arguments>
             <argument name="outputProvider" xsi:type="object">MageObsidian\ModernFrontend\Model\Deploy\ConsoleOutputProvider</argument>
+            <argument name="verifier" xsi:type="object">MageObsidian\ModernFrontend\Model\Deploy\ViteOutputVerifier</argument>
         </arguments>
     </type>
 

@@ -29,6 +29,18 @@ describe("interceptorsPlugin", () => {
         vi.doMock("../../core/generateInterceptors.ts", () => ({
             default: {
                 generateInterceptors: mockGenerateInterceptors,
+                invalidateTheme: vi.fn(),
+                KEY_INTERCEPTED: "originalIntercepted",
+            },
+        }));
+        vi.doMock("../../core/moduleResolver.ts", () => ({
+            default: {
+                invalidateTheme: vi.fn(),
+            },
+        }));
+        vi.doMock("../../core/themeResolverSync.ts", () => ({
+            default: {
+                invalidateTheme: vi.fn(),
             },
         }));
 
@@ -160,5 +172,87 @@ describe("interceptorsPlugin", () => {
 
         const result = plugin.load.call({}, "\0interceptor:/unknown.js");
         expect(result).toBeNull();
+    });
+
+    test("refreshes interceptor wrappers and invalidates modules on add, change, and unlink during vite dev", async () => {
+        const targetPath = "/abs/path/to/target.js";
+        const interceptorPath = "/abs/path/to/plugin.js";
+        const virtualId = `\0interceptor:${targetPath}`;
+        const virtualNode = { id: virtualId };
+        const targetNode = { id: targetPath };
+        const interceptorNode = { id: interceptorPath };
+
+        const listeners = {};
+        const invalidateModule = vi.fn();
+        const wsSend = vi.fn();
+        const server = {
+            watcher: {
+                on: vi.fn((event, handler) => {
+                    listeners[event] = handler;
+                }),
+            },
+            moduleGraph: {
+                getModuleById: vi.fn((id) => {
+                    if (id === virtualId) return virtualNode;
+                    if (id === targetPath) return targetNode;
+                    return undefined;
+                }),
+                getModulesByFile: vi.fn((file) => {
+                    if (file === interceptorPath) return new Set([interceptorNode]);
+                    return undefined;
+                }),
+                invalidateModule,
+            },
+            ws: { send: wsSend },
+        };
+
+        mockGenerateInterceptors.mockResolvedValueOnce({
+            "Target::js/target": {
+                targetPath,
+                interceptors: [{ path: interceptorPath }],
+                source: "export const v = 1;",
+            },
+        });
+        await plugin.buildStart.call({});
+        plugin.configureServer(server);
+
+        expect(plugin.load.call({}, virtualId)).toBe("export const v = 1;");
+
+        mockGenerateInterceptors.mockResolvedValueOnce({
+            "Target::js/target": {
+                targetPath,
+                interceptors: [{ path: interceptorPath }],
+                source: "export const v = 2;",
+            },
+        });
+        listeners.change(interceptorPath);
+        await vi.waitFor(() => {
+            expect(plugin.load.call({}, virtualId)).toBe("export const v = 2;");
+        });
+        expect(invalidateModule).toHaveBeenCalledWith(virtualNode);
+        expect(invalidateModule).toHaveBeenCalledWith(targetNode);
+        expect(invalidateModule).toHaveBeenCalledWith(interceptorNode);
+        expect(wsSend).toHaveBeenCalledWith({ type: "full-reload" });
+
+        const addedTarget = "/abs/path/to/added.js";
+        const addedVirtualId = `\0interceptor:${addedTarget}`;
+        mockGenerateInterceptors.mockResolvedValueOnce({
+            "Target::js/added": {
+                targetPath: addedTarget,
+                interceptors: [{ path: interceptorPath }],
+                source: "export const added = true;",
+            },
+        });
+        listeners.add(addedTarget);
+        await vi.waitFor(() => {
+            expect(plugin.load.call({}, addedVirtualId)).toBe("export const added = true;");
+        });
+        expect(plugin.load.call({}, virtualId)).toBeNull();
+
+        mockGenerateInterceptors.mockResolvedValueOnce({});
+        listeners.unlink(interceptorPath);
+        await vi.waitFor(() => {
+            expect(plugin.load.call({}, addedVirtualId)).toBeNull();
+        });
     });
 });

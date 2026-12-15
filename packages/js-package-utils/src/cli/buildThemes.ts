@@ -179,6 +179,7 @@ const buildThemes = async (themeNames: string[]) => {
         process.env.MAGE_OBSIDIAN_BUILD_CONCURRENCY,
         themeNames.length,
         os.cpus()?.length ?? 2,
+        (message) => console.warn(chalk.yellow(message)),
     );
     console.log(
         chalk.cyan(

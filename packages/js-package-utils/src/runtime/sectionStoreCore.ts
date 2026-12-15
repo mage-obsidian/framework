@@ -31,6 +31,7 @@ export interface SectionRuntimeConfig {
     expirableSections: string[];
     sessionLifetimeSeconds: number;
     sessionSections: string[];
+    requiredSections?: string[];
 }
 
 type SectionRuntimeGlobal = {
@@ -38,6 +39,7 @@ type SectionRuntimeGlobal = {
     expirable?: unknown;
     sessionLifetime?: unknown;
     sessionOnly?: unknown;
+    required?: unknown;
 };
 
 interface SectionRuntimeScope {
@@ -58,7 +60,98 @@ declare global {
     interface Window {
         __MAGE_OBSIDIAN_SECTIONS__?: SectionRuntimeGlobal;
         __MAGE_OBSIDIAN_SECTION_PREFETCH__?: SectionPrefetch;
+        __MAGE_OBSIDIAN_REQUEST_DECORATORS__?: RequestDecorator[];
     }
+}
+
+export type RequestDecorator = (init: RequestInit, url: string) => RequestInit | void;
+
+interface RequestDecoratorScope {
+    __MAGE_OBSIDIAN_REQUEST_DECORATORS__?: RequestDecorator[];
+}
+
+function decoratorList(
+    scope: RequestDecoratorScope = globalThis as unknown as RequestDecoratorScope,
+): RequestDecorator[] {
+    if (!Array.isArray(scope.__MAGE_OBSIDIAN_REQUEST_DECORATORS__)) {
+        scope.__MAGE_OBSIDIAN_REQUEST_DECORATORS__ = [];
+    }
+    return scope.__MAGE_OBSIDIAN_REQUEST_DECORATORS__;
+}
+
+function headersToRecord(headers: HeadersInit | undefined): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!headers) {
+        return out;
+    }
+    if (typeof Headers !== "undefined" && headers instanceof Headers) {
+        headers.forEach((value, key) => {
+            out[key] = value;
+        });
+        return out;
+    }
+    if (Array.isArray(headers)) {
+        for (const [key, value] of headers) {
+            out[key] = value;
+        }
+        return out;
+    }
+    for (const [key, value] of Object.entries(headers)) {
+        if (value !== undefined) {
+            out[key] = String(value);
+        }
+    }
+    return out;
+}
+
+export function registerRequestDecorator(
+    decorator: RequestDecorator,
+    scope: RequestDecoratorScope = globalThis as unknown as RequestDecoratorScope,
+): () => void {
+    const list = decoratorList(scope);
+    list.push(decorator);
+    return () => {
+        const index = list.indexOf(decorator);
+        if (index !== -1) {
+            list.splice(index, 1);
+        }
+    };
+}
+
+export function clearRequestDecorators(
+    scope: RequestDecoratorScope = globalThis as unknown as RequestDecoratorScope,
+): void {
+    const list = decoratorList(scope);
+    list.length = 0;
+}
+
+export function applyRequestDecorators(
+    baseInit: RequestInit,
+    url: string,
+    scope: RequestDecoratorScope = globalThis as unknown as RequestDecoratorScope,
+): RequestInit {
+    let current: RequestInit = {
+        ...baseInit,
+        headers: headersToRecord(baseInit.headers),
+    };
+    const snapshot = Array.from(decoratorList(scope));
+    for (const decorator of snapshot) {
+        const next = decorator(current, url);
+        if (next && typeof next === "object") {
+            current = {
+                ...current,
+                ...next,
+                headers:
+                    next.headers !== undefined
+                        ? {
+                              ...headersToRecord(current.headers),
+                              ...headersToRecord(next.headers),
+                          }
+                        : current.headers,
+            };
+        }
+    }
+    return current;
 }
 
 /**
@@ -159,7 +252,8 @@ export function buildSectionLoadUrl(
 ): string {
     const { baseUrl = "/", forceNewTimestamp = false } = options;
     const names = Array.isArray(sectionNames) ? sectionNames.filter(Boolean) : [];
-    const base = baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`;
+    const normalizedBase = baseUrl === "" ? "/" : baseUrl;
+    const base = normalizedBase.endsWith("/") ? normalizedBase : `${normalizedBase}/`;
     const path = endpoint.startsWith("/") ? endpoint.slice(1) : endpoint;
 
     const params: string[] = [];
@@ -214,11 +308,14 @@ export function needsHydration(
     currentVersion: string,
     sessionNames: string[] = [],
 ): boolean {
+    if (currentVersion === "") {
+        return false;
+    }
     const [shared] = partitionSections(sections, sessionNames);
     if (Object.keys(shared).length === 0) {
         return true;
     }
-    return currentVersion !== "" && currentVersion !== syncedVersion;
+    return currentVersion !== syncedVersion;
 }
 
 /**
@@ -282,11 +379,13 @@ export function readSectionRuntimeConfig(
 ): SectionRuntimeConfig {
     const config = readPageConfig(PageConfig.Sections, scope) as
         SectionRuntimeGlobal | null | undefined;
+    const required = stringList(config && config.required);
     return {
         lifetimeSeconds: positiveSeconds(config && config.lifetime),
         expirableSections: stringList(config && config.expirable),
         sessionLifetimeSeconds: positiveSeconds(config && config.sessionLifetime),
         sessionSections: stringList(config && config.sessionOnly),
+        ...(required.length > 0 ? { requiredSections: required } : {}),
     };
 }
 
@@ -345,7 +444,10 @@ export interface SectionStorageKeys {
     website: string;
     session?: string;
     expires?: string;
+    sectionVersions?: string;
 }
+
+export type SectionVersionMap = Record<string, string>;
 
 export interface SectionSessionPolicy {
     cookies: string | null | undefined;
@@ -378,11 +480,152 @@ export function sectionScope(source: SectionScopeSource | null | undefined): str
     return `${source.websiteId}|${source.storeId ?? ""}|${source.currency ?? ""}`;
 }
 
+function clearTransientStorage(
+    keys: SectionStorageKeys,
+    transient?: TransientSections | null,
+): void {
+    if (!transient) {
+        return;
+    }
+    for (const key of [keys.sections, keys.version, keys.session, keys.sectionVersions]) {
+        if (key) {
+            transient.storage.removeItem(key);
+        }
+    }
+}
+
+function isTransientStorageDesynced(
+    storage: SectionStorage,
+    keys: SectionStorageKeys,
+    transient: TransientSections,
+    currentVersion?: string,
+): boolean {
+    const rawSections = transient.storage.getItem(keys.sections);
+    if (rawSections === null) {
+        return false;
+    }
+    const parsed = parseSectionStorage(rawSections);
+    if (Object.keys(parsed).length === 0) {
+        return false;
+    }
+    if (keys.session) {
+        const sharedMarker = storage.getItem(keys.session) ?? "";
+        const tabMarker = transient.storage.getItem(keys.session) ?? "";
+        if (
+            (sharedMarker !== "" && tabMarker !== sharedMarker) ||
+            (sharedMarker === "" && tabMarker !== "")
+        ) {
+            return true;
+        }
+    }
+    if (keys.version) {
+        const sharedVersion = storage.getItem(keys.version) ?? "";
+        const tabVersion = transient.storage.getItem(keys.version) ?? "";
+        if (sharedVersion !== "" && tabVersion !== sharedVersion) {
+            return true;
+        }
+        if (
+            currentVersion !== undefined &&
+            currentVersion !== "" &&
+            tabVersion !== "" &&
+            tabVersion !== currentVersion
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function parseVersionMap(raw: string | null | undefined): SectionVersionMap {
+    if (typeof raw !== "string" || raw === "") {
+        return {};
+    }
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            return {};
+        }
+        const out: SectionVersionMap = {};
+        for (const [key, value] of Object.entries(parsed)) {
+            if (typeof value === "string") {
+                out[key] = value;
+            }
+        }
+        return out;
+    } catch {
+        return {};
+    }
+}
+
+function partitionVersions(
+    versions: SectionVersionMap | null | undefined,
+    names: string[],
+): [SectionVersionMap, SectionVersionMap] {
+    const shared: SectionVersionMap = {};
+    const sessionOnly: SectionVersionMap = {};
+    for (const [name, ver] of Object.entries(versions ?? {})) {
+        if (typeof ver === "string") {
+            (names.includes(name) ? sessionOnly : shared)[name] = ver;
+        }
+    }
+    return [shared, sessionOnly];
+}
+
+export function readSectionVersions(
+    storage: SectionStorage,
+    keys: SectionStorageKeys,
+    sections: SectionMap,
+    transient?: TransientSections | null,
+): SectionVersionMap {
+    const sharedFallback = storage.getItem(keys.version) ?? "";
+    const storedShared = keys.sectionVersions
+        ? parseVersionMap(storage.getItem(keys.sectionVersions))
+        : {};
+    const storedTab =
+        transient && keys.sectionVersions
+            ? parseVersionMap(transient.storage.getItem(keys.sectionVersions))
+            : {};
+    const tabFallback = transient ? (transient.storage.getItem(keys.version) ?? "") : "";
+    const tabNames = transient?.names ?? [];
+
+    const out: SectionVersionMap = {};
+    for (const name of Object.keys(sections)) {
+        if (tabNames.includes(name)) {
+            if (Object.prototype.hasOwnProperty.call(storedTab, name)) {
+                out[name] = storedTab[name];
+            } else if (tabFallback !== "") {
+                out[name] = tabFallback;
+            }
+        } else if (Object.prototype.hasOwnProperty.call(storedShared, name)) {
+            out[name] = storedShared[name];
+        } else if (sharedFallback !== "") {
+            out[name] = sharedFallback;
+        }
+    }
+    return out;
+}
+
+export function isSectionVersionStale(
+    sections: SectionMap | null | undefined,
+    sectionVersions: SectionVersionMap,
+    name: string,
+    currentVersion: string,
+): boolean {
+    if (!selectSection(sections, name)) {
+        return true;
+    }
+    if (currentVersion === "") {
+        return false;
+    }
+    return sectionVersions[name] !== currentVersion;
+}
+
 export function readScopedSections(
     storage: SectionStorage,
     keys: SectionStorageKeys,
     currentWebsiteId: SectionScope,
     transient?: TransientSections | null,
+    currentVersion?: string,
 ): SectionMap {
     const stored = storage.getItem(keys.website);
     const known = currentWebsiteId !== null && currentWebsiteId !== undefined;
@@ -396,11 +639,15 @@ export function readScopedSections(
     if (!transient) {
         return persistent;
     }
+    const [shared] = partitionSections(persistent, transient.names);
+    if (isTransientStorageDesynced(storage, keys, transient, currentVersion)) {
+        clearTransientStorage(keys, transient);
+        return { ...shared };
+    }
     const [, sessionOnly] = partitionSections(
         parseSectionStorage(transient.storage.getItem(keys.sections)),
         transient.names,
     );
-    const [shared] = partitionSections(persistent, transient.names);
     return { ...shared, ...sessionOnly };
 }
 
@@ -411,13 +658,43 @@ export function writeScopedSections(
     currentWebsiteId: SectionScope,
     syncedVersion?: string,
     transient?: TransientSections | null,
+    sectionVersions?: SectionVersionMap,
+    currentVersion?: string,
 ): void {
     const [shared, sessionOnly] = transient
         ? partitionSections(sections, transient.names)
         : [sections, {}];
     storage.setItem(keys.sections, JSON.stringify(shared));
+    const [sharedVersions, tabVersions] = partitionVersions(
+        sectionVersions,
+        transient?.names ?? [],
+    );
+    if (keys.sectionVersions && sectionVersions) {
+        storage.setItem(keys.sectionVersions, JSON.stringify(sharedVersions));
+    }
     if (transient) {
         transient.storage.setItem(keys.sections, JSON.stringify(sessionOnly));
+        if (Object.keys(sessionOnly).length > 0) {
+            if (keys.session) {
+                const marker = storage.getItem(keys.session) ?? "";
+                if (marker !== "") {
+                    transient.storage.setItem(keys.session, marker);
+                }
+            }
+            const tabStamp = syncedVersion ?? currentVersion;
+            if (tabStamp !== undefined) {
+                transient.storage.setItem(keys.version, tabStamp);
+            }
+            if (keys.sectionVersions && sectionVersions) {
+                transient.storage.setItem(keys.sectionVersions, JSON.stringify(tabVersions));
+            }
+        } else {
+            for (const key of [keys.version, keys.session, keys.sectionVersions]) {
+                if (key) {
+                    transient.storage.removeItem(key);
+                }
+            }
+        }
     }
     if (syncedVersion !== undefined) {
         storage.setItem(keys.version, syncedVersion);
@@ -444,12 +721,19 @@ export function clearSectionStorage(
     keys: SectionStorageKeys,
     transient?: TransientSections | null,
 ): void {
-    for (const key of [keys.sections, keys.version, keys.website, keys.session, keys.expires]) {
+    for (const key of [
+        keys.sections,
+        keys.version,
+        keys.website,
+        keys.session,
+        keys.expires,
+        keys.sectionVersions,
+    ]) {
         if (key) {
             storage.removeItem(key);
         }
     }
-    transient?.storage.removeItem(keys.sections);
+    clearTransientStorage(keys, transient);
 }
 
 export function sectionSessionEnded(

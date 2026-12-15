@@ -16,6 +16,7 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Filesystem\DriverInterface;
 use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
 use MageObsidian\ModernFrontend\Service\I18n\CsvDictionary;
+use MageObsidian\ModernFrontend\Service\I18n\PhpPhraseExtractor;
 use MageObsidian\ModernFrontend\Service\I18n\TwigPhraseExtractor;
 use MageObsidian\ModernFrontend\Service\I18n\VuePhraseExtractor;
 use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
@@ -39,6 +40,8 @@ class I18nCollectCommand extends Command
     private const OPTION_LOCALE = 'locale';
     private const DEFAULT_LOCALE = 'en_US';
 
+    private readonly PhpPhraseExtractor $phpExtractor;
+
     public function __construct(
         private readonly State $state,
         private readonly ConfigManagerInterface $configManager,
@@ -46,15 +49,17 @@ class I18nCollectCommand extends Command
         private readonly TwigPhraseExtractor $twigExtractor,
         private readonly CsvDictionary $csvDictionary,
         private readonly DriverInterface $fileDriver,
-        private readonly DevelopmentOnly $developmentOnly
+        private readonly DevelopmentOnly $developmentOnly,
+        ?PhpPhraseExtractor $phpExtractor = null
     ) {
+        $this->phpExtractor = $phpExtractor ?? new PhpPhraseExtractor();
         parent::__construct();
     }
 
     protected function configure(): void
     {
         $this->setName('mage-obsidian:i18n:collect')
-            ->setDescription('Collect translatable phrases from .vue/.ts/.js and .twig into each component i18n CSV.')
+            ->setDescription('Collect translatable phrases from .php/.phtml, .vue/.ts/.js and .twig into each component i18n CSV.')
             ->addOption(
                 self::OPTION_LOCALE,
                 null,
@@ -100,7 +105,7 @@ class I18nCollectCommand extends Command
             }
 
             if ($rows === []) {
-                $io->warning('No translatable phrases found in any .vue/.ts/.js/.twig source.');
+                $io->warning('No translatable phrases found in any .php/.phtml/.vue/.ts/.js/.twig source.');
                 return Command::SUCCESS;
             }
 
@@ -157,10 +162,15 @@ class I18nCollectCommand extends Command
             if (!$this->isScannableSource((string)$path)) {
                 continue;
             }
-            $contents = $this->fileDriver->fileGetContents($path);
-            $found = str_ends_with((string)$path, '.twig')
-                ? $this->twigExtractor->extractFromString($contents)
-                : $this->extractor->extractFromString($contents);
+            $sourcePath = (string)$path;
+            $contents = $this->fileDriver->fileGetContents($sourcePath);
+            if (str_ends_with($sourcePath, '.twig')) {
+                $found = $this->twigExtractor->extractFromString($contents);
+            } elseif (str_ends_with($sourcePath, '.php') || str_ends_with($sourcePath, '.phtml')) {
+                $found = $this->phpExtractor->extractFromString($contents);
+            } else {
+                $found = $this->extractor->extractFromString($contents);
+            }
             foreach ($found as $phrase) {
                 if (!in_array($phrase, $phrases, true)) {
                     $phrases[] = $phrase;
@@ -182,7 +192,14 @@ class I18nCollectCommand extends Command
      */
     private function isScannableSource(string $path): bool
     {
-        if (str_contains($path, '/generated/') || str_contains($path, '/node_modules/')) {
+        if (
+            str_contains($path, '/generated/')
+            || str_contains($path, '/node_modules/')
+            || str_contains($path, '/vendor/')
+            || str_contains($path, '/Test/')
+            || str_contains($path, '/Tests/')
+            || str_contains($path, '/tests/')
+        ) {
             return false;
         }
         if (str_ends_with($path, '.d.ts')
@@ -190,13 +207,16 @@ class I18nCollectCommand extends Command
             || str_ends_with($path, '.spec.ts')
             || str_ends_with($path, '.test.js')
             || str_ends_with($path, '.spec.js')
+            || str_ends_with($path, 'Test.php')
         ) {
             return false;
         }
         return str_ends_with($path, '.vue')
             || str_ends_with($path, '.ts')
             || str_ends_with($path, '.js')
-            || str_ends_with($path, '.twig');
+            || str_ends_with($path, '.twig')
+            || str_ends_with($path, '.php')
+            || str_ends_with($path, '.phtml');
     }
 
     /**

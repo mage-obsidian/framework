@@ -8,6 +8,7 @@ import {
     translatePhrase,
     readI18nConfig,
     loadDictionary,
+    loadDictionaryChain,
     i18n,
     _resetDictionaryCache,
     _resetI18nFacade,
@@ -183,5 +184,63 @@ describe("i18n facade", () => {
     it("degrades to passthrough when no config is published", () => {
         globalThis.window = {};
         expect(i18n.$t("Added to cart")).toBe("Added to cart");
+        expect(i18n.ready).toBe(true);
+    });
+
+    it("resolves regional fallback dictionaries while preferring primary locale entries and flipping i18n.ready", async () => {
+        globalThis.window = {
+            __MAGE_OBSIDIAN_I18N__: {
+                locale: "es_CL",
+                dictionaryUrl: "/es_CL/js-translation.json",
+                fallbackLocales: ["es_ES"],
+                fallbackDictionaryUrls: ["/es_ES/js-translation.json"],
+            },
+        };
+        globalThis.fetch = vi.fn(async (url) => {
+            if (url === "/es_ES/js-translation.json") {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        "Add to Cart": "Añadir al carrito",
+                        "Order Summary": "Resumen del pedido",
+                    }),
+                };
+            }
+            if (url === "/es_CL/js-translation.json") {
+                return {
+                    ok: true,
+                    json: async () => ({
+                        "Add to Cart": "Agregar al carro",
+                    }),
+                };
+            }
+            return { ok: false };
+        });
+
+        expect(i18n.ready).toBe(false);
+        await i18n.whenReady();
+
+        expect(i18n.ready).toBe(true);
+        expect(i18n.$t("Add to Cart")).toBe("Agregar al carro");
+        expect(i18n.$t("Order Summary")).toBe("Resumen del pedido");
+    });
+
+    it("merges multi-level fallback chains via loadDictionaryChain", async () => {
+        const fetchImpl = vi.fn(async (url) => {
+            const payloads = {
+                "/es_CL.json": { Cart: "Carro" },
+                "/es_419.json": { Cart: "Carrito LATAM", Checkout: "Pagar" },
+                "/es_ES.json": { Checkout: "Finalizar compra", Total: "Total general" },
+            };
+            return { ok: true, json: async () => payloads[url] ?? {} };
+        });
+
+        await expect(
+            loadDictionaryChain("/es_CL.json", ["/es_419.json", "/es_ES.json"], fetchImpl),
+        ).resolves.toEqual({
+            Cart: "Carro",
+            Checkout: "Pagar",
+            Total: "Total general",
+        });
     });
 });

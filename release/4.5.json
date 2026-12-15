@@ -135,7 +135,7 @@
         {
             "id": "docs-convergence-and-cloud-guides",
             "wave": 4,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "docs"
             ]
@@ -143,7 +143,7 @@
         {
             "id": "release-exit-gate-4-5",
             "wave": 4,
-            "status": "planned",
+            "status": "in_progress",
             "repos": [
                 "framework",
                 "storefront",

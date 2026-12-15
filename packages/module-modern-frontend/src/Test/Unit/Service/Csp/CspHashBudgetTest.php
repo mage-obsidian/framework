@@ -13,6 +13,7 @@ use Magento\Csp\Model\Collector\DynamicCollector;
 use Magento\Csp\Model\Collector\FetchPolicyMerger;
 use Magento\Csp\Model\CompositePolicyCollector;
 use Magento\Csp\Model\Policy\FetchPolicy;
+use MageObsidian\ModernFrontend\Plugin\Csp\AdmitDynamicCspPolicy;
 use MageObsidian\ModernFrontend\Plugin\Csp\EnforceCspHashBudget;
 use MageObsidian\ModernFrontend\Service\Csp\CspHashBudget;
 use MageObsidian\ModernFrontend\Service\RenderContext;
@@ -32,14 +33,15 @@ class CspHashBudgetTest extends TestCase
         $budget = new CspHashBudget($logger);
         $detector = $this->createStub(ObsidianThemeDetector::class);
         $detector->method('isActive')->willReturn(true);
-        $plugin = new EnforceCspHashBudget($budget, $detector, new RenderContext());
+        $admitPlugin = new AdmitDynamicCspPolicy($budget, $detector, new RenderContext());
+        $enforcePlugin = new EnforceCspHashBudget($budget, $detector);
         $collector = new DynamicCollector(new FetchPolicyMerger());
 
         for ($i = 0; $i < 220; $i++) {
             $hash = base64_encode(hash('sha256', 'chunk-' . $i, true));
             $directive = ($i % 2 === 0) ? 'style-src' : 'script-src';
             $policy = new FetchPolicy($directive, false, [], [], false, false, false, [], [$hash => 'sha256']);
-            $plugin->aroundAdd($collector, $collector->add(...), $policy);
+            $admitPlugin->aroundAdd($collector, $collector->add(...), $policy);
         }
 
         $this->assertTrue($budget->hasOverflowed());
@@ -70,7 +72,7 @@ class CspHashBudgetTest extends TestCase
             [new FetchPolicyMerger()]
         );
 
-        $enforced = $plugin->afterCollect($composite, $composite->collect());
+        $enforced = $enforcePlugin->afterCollect($composite, $composite->collect());
         $measuredBytes = $budget->measureHeaderBytes($enforced);
 
         $this->assertLessThan(CspHashBudget::MAX_BYTES, $measuredBytes);
@@ -138,7 +140,7 @@ class CspHashBudgetTest extends TestCase
         $context = new RenderContext();
         $context->enterEmail();
 
-        $plugin = new EnforceCspHashBudget($budget, $detector, $context);
+        $plugin = new AdmitDynamicCspPolicy($budget, $detector, $context);
         $collector = new DynamicCollector(new FetchPolicyMerger());
         $hash = base64_encode(hash('sha256', 'email-style', true));
         $policy = new FetchPolicy('style-src', false, [], [], false, false, false, [], [$hash => 'sha256']);
@@ -147,5 +149,19 @@ class CspHashBudgetTest extends TestCase
 
         $this->assertSame([], $collector->collect());
         $this->assertSame(0, $budget->usedDynamicBytes());
+    }
+
+    public function testDynamicAndCompositeCollectorPluginsAreIsolated(): void
+    {
+        $this->assertFalse(method_exists(AdmitDynamicCspPolicy::class, 'afterCollect'));
+        $this->assertFalse(method_exists(EnforceCspHashBudget::class, 'aroundAdd'));
+
+        $globalDi = (string)file_get_contents(__DIR__ . '/../../../../etc/di.xml');
+        $frontendDi = (string)file_get_contents(__DIR__ . '/../../../../etc/frontend/di.xml');
+
+        $this->assertStringContainsString(AdmitDynamicCspPolicy::class, $globalDi);
+        $this->assertStringNotContainsString(EnforceCspHashBudget::class, $globalDi);
+        $this->assertStringContainsString(EnforceCspHashBudget::class, $frontendDi);
+        $this->assertStringNotContainsString(AdmitDynamicCspPolicy::class, $frontendDi);
     }
 }

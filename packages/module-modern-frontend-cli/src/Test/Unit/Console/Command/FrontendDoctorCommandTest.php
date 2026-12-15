@@ -9,15 +9,6 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendCli\Test\Unit\Console\Command;
 
-use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
-use MageObsidian\ModernFrontend\Api\Data\ConfigInterface;
-use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
-use MageObsidian\ModernFrontend\Service\Cms\DeltaStylesheet;
-use MageObsidian\ModernFrontend\Service\Cms\TailwindCli;
-use MageObsidian\ModernFrontend\Service\Dev\AdobeCommerceInventory;
-use MageObsidian\ModernFrontend\Service\Dev\DevDiagnostics;
-use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
-use MageObsidian\ModernFrontendCli\Console\Command\FrontendDoctorCommand;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\PageCache\Identifier;
@@ -28,6 +19,16 @@ use Magento\Framework\Module\ModuleListInterface;
 use Magento\Framework\ObjectManager\ConfigLoaderInterface;
 use Magento\Framework\Phrase;
 use Magento\Store\Model\StoreManagerInterface;
+use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
+use MageObsidian\ModernFrontend\Api\Data\ConfigInterface;
+use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
+use MageObsidian\ModernFrontend\Service\Cms\DeltaStylesheet;
+use MageObsidian\ModernFrontend\Service\Cms\TailwindCli;
+use MageObsidian\ModernFrontend\Service\Dev\AdobeCommerceInventory;
+use MageObsidian\ModernFrontend\Service\Dev\DevDiagnostics;
+use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
+use MageObsidian\ModernFrontend\Service\Dev\ModuleCoverageProvider;
+use MageObsidian\ModernFrontendCli\Console\Command\FrontendDoctorCommand;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -92,8 +93,57 @@ final class FrontendDoctorCommandTest extends TestCase
         $this->assertStringContainsString('outside the Magento root', $display);
     }
 
-    private function doctorCommand(TailwindCli $tailwind, array $files, array $dirs): FrontendDoctorCommand
+    public function testRendersModuleCoverageMatrixSectionAndSummary(): void
     {
+        $tailwind = $this->createStub(TailwindCli::class);
+        $tailwind->method('isAvailable')->willReturn(true);
+        $tailwind->method('getBinaryPath')->willReturn('/magento/bin/tailwindcss');
+        $tailwind->method('getVersion')->willReturn('4.1.0');
+
+        $files = [
+            '/magento/vite/package.json' => '{"dependencies":{"mage-obsidian":"^4.5.0"}}',
+            '/magento/vite/node_modules/mage-obsidian/package.json' => '{"version":"4.5.0"}',
+        ];
+
+        $coverageProvider = $this->createStub(ModuleCoverageProvider::class);
+        $coverageProvider->method('collect')->willReturn([
+            'entries' => [
+                ['module' => 'Magento_Catalog', 'status' => 'covered', 'by' => ['MageObsidian_Catalog']],
+                ['module' => 'Magento_Csp', 'status' => 'adopted', 'by' => ['MageObsidian_ModernFrontend']],
+                ['module' => 'Magento_Wishlist', 'status' => 'uncovered', 'by' => []],
+                ['module' => 'MageObsidian_Catalog', 'status' => 'native-obsidian', 'by' => []],
+            ],
+            'counts' => [
+                'covered' => 1,
+                'adopted' => 1,
+                'native-obsidian' => 1,
+                'uncovered' => 1,
+            ],
+        ]);
+
+        $tester = new CommandTester($this->doctorCommand($tailwind, $files, [], $coverageProvider));
+        $exitCode = $tester->execute([]);
+        $display = $tester->getDisplay();
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertStringContainsString('Module Coverage', $display);
+        $this->assertStringContainsString('Magento_Catalog', $display);
+        $this->assertStringContainsString('covered', $display);
+        $this->assertStringContainsString('adopted', $display);
+        $this->assertStringContainsString('native-obsidian', $display);
+        $this->assertStringContainsString('uncovered', $display);
+        $this->assertStringContainsString(
+            'Coverage summary: 1 covered, 1 adopted, 1 native-obsidian, 1 uncovered.',
+            $display
+        );
+    }
+
+    private function doctorCommand(
+        TailwindCli $tailwind,
+        array $files,
+        array $dirs,
+        ?ModuleCoverageProvider $coverageProvider = null
+    ): FrontendDoctorCommand {
         $state = $this->createStub(State::class);
         $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
 
@@ -134,11 +184,14 @@ final class FrontendDoctorCommandTest extends TestCase
             'preferences' => [DevDiagnostics::PAGE_CACHE_IDENTIFIER_INTERFACE => Identifier::class],
         ]);
 
+        $scopeConfig = $this->createStub(ScopeConfigInterface::class);
+        $scopeConfig->method('getValue')->willReturn('2');
+
         $storeManager = $this->createStub(StoreManagerInterface::class);
         $storeManager->method('getStores')->willReturn([]);
 
         $cmsDelta = $this->createStub(DeltaStylesheet::class);
-        $cmsDelta->method('state')->willReturn(['classes' => 0, 'bytes' => 0, 'themes' => 0, 'unresolved' => []]);
+        $cmsDelta->method('state')->willReturn(['classes' => 0, 'bytes' => 0, 'themes' => 0, 'unresolved' => [], 'hash' => '']);
         $cmsDelta->method('baselineStatuses')->willReturn([]);
 
         $moduleList = $this->createStub(ModuleListInterface::class);
@@ -153,12 +206,13 @@ final class FrontendDoctorCommandTest extends TestCase
             $directoryList,
             $driver,
             $diConfigLoader,
-            $this->createStub(ScopeConfigInterface::class),
+            $scopeConfig,
             $storeManager,
             $tailwind,
             $cmsDelta,
             $moduleList,
-            new AdobeCommerceInventory()
+            new AdobeCommerceInventory(),
+            $coverageProvider
         );
     }
 }

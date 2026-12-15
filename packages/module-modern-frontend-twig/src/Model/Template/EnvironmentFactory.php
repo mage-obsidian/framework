@@ -10,10 +10,16 @@ declare(strict_types=1);
 namespace MageObsidian\ModernFrontendTwig\Model\Template;
 
 use Magento\Framework\App\State;
+use Magento\Framework\Escaper;
 use MageObsidian\ModernFrontendTwig\Model\Cache\CompiledTemplateCache;
+use MageObsidian\ModernFrontendTwig\Model\Template\Runtime\HtmlEscaperRuntime;
 use Twig\Environment;
 use Twig\Extension\DebugExtension;
+use Twig\Extension\EscaperExtension;
 use Twig\Extension\ExtensionInterface;
+use Twig\Runtime\EscaperRuntime;
+use Twig\RuntimeLoader\FactoryRuntimeLoader;
+use Twig\TwigFilter;
 use UnexpectedValueException;
 
 /**
@@ -46,7 +52,8 @@ class EnvironmentFactory
         private readonly FilesystemLoader $loader,
         private readonly CompiledTemplateCache $compiledTemplateCache,
         private readonly State $appState,
-        private readonly array $extensions = []
+        private readonly array $extensions = [],
+        private readonly ?Escaper $escaper = null
     ) {
     }
 
@@ -88,6 +95,27 @@ class EnvironmentFactory
             $environment->addExtension(new DebugExtension());
         }
 
+        $this->configureHtmlEscaper($environment);
+
         return $this->environment = $environment;
+    }
+
+    private function configureHtmlEscaper(Environment $environment): void
+    {
+        $escaper = $this->escaper ?? new Escaper();
+        $filterOptions = ['is_safe_callback' => [EscaperExtension::class, 'escapeFilterIsSafe']];
+        $environment->addFilter(new TwigFilter('escape', [HtmlEscaperRuntime::class, 'escape'], $filterOptions));
+        $environment->addFilter(new TwigFilter('e', [HtmlEscaperRuntime::class, 'escape'], $filterOptions));
+
+        $twigEscaper = $environment->getRuntime(EscaperRuntime::class);
+        $twigEscaper->setEscaper(
+            'html',
+            static fn(string $value, string $charset = 'UTF-8'): string => (string)$escaper->escapeHtml($value)
+        );
+
+        $environment->addRuntimeLoader(new FactoryRuntimeLoader([
+            HtmlEscaperRuntime::class => static fn(): HtmlEscaperRuntime
+                => new HtmlEscaperRuntime($twigEscaper, $escaper),
+        ]));
     }
 }

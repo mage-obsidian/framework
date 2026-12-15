@@ -25,6 +25,11 @@
             </argument>
         </arguments>
     </virtualType>
+    <type name="MageObsidian\ModernFrontend\Framework\Module\Manager">
+        <arguments>
+            <argument name="themes" xsi:type="object">Magento\Framework\View\Design\Theme\FlyweightFactory</argument>
+        </arguments>
+    </type>
     <type name="Magento\Theme\Controller\Result\AsyncCssPlugin">
         <plugin name="mageObsidian_skipAsyncCssForObsidianThemes"
                 type="MageObsidian\ModernFrontend\Plugin\View\Result\AsyncCssThemePlugin"/>

@@ -9,6 +9,10 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Test\Unit\Model\Template;
 
+use DateTime;
+use DateTimeInterface;
+use DateTimeZone;
+use IntlDateFormatter;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\Filter\StripTags;
 use Magento\Framework\Locale\LocaleFormatter;
@@ -18,6 +22,7 @@ use Magento\Store\Model\ScopeInterface;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
 use MageObsidian\ModernFrontendTwig\Model\Template\Extension\FormatExtension;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Twig\Environment;
@@ -132,5 +137,103 @@ class FormatExtensionTest extends TestCase
         $this->timezone->method('formatDateTime')->willReturn('Jan 15, 2026');
 
         $this->assertStringContainsString('Jan 15, 2026', $this->render("{{ d|date_format('medium') }}", ['d' => '2026-01-15']));
+    }
+
+    public function testStoredDateParsesUtcAndFormatsInActiveStoreTimezoneAndEsClLocale(): void
+    {
+        $this->timezone->method('date')->willReturnCallback(
+            static function (mixed $input): DateTime {
+                if (is_string($input) && preg_match('/^(\d+)-(\d+)-(\d{2})\d*\s/', $input, $matches) === 1) {
+                    $misread = DateTime::createFromFormat(
+                        '!Y-m-d',
+                        sprintf('20%s-%02d-01', $matches[3], (int)$matches[2]),
+                        new DateTimeZone('America/Santiago')
+                    );
+                    return $misread->modify(sprintf('+%d days', ((int)$matches[1]) - 1));
+                }
+
+                self::assertInstanceOf(DateTime::class, $input);
+                self::assertSame('UTC', $input->getTimezone()->getName());
+
+                return (clone $input)->setTimezone(new DateTimeZone('America/Santiago'));
+            }
+        );
+        $this->timezone->method('formatDateTime')->willReturnCallback(
+            static function (mixed $date, int $dateType, int $timeType): string {
+                self::assertInstanceOf(DateTimeInterface::class, $date);
+                self::assertSame('America/Santiago', $date->getTimezone()->getName());
+
+                if ($dateType === IntlDateFormatter::NONE) {
+                    return $date->format('H:i');
+                }
+                if ($timeType !== IntlDateFormatter::NONE) {
+                    return $date->format('d-m-Y H:i');
+                }
+
+                return $date->format('d-m-Y');
+            }
+        );
+
+        $extension = new FormatExtension(
+            $this->localeFormatter,
+            $this->timezone,
+            $this->stripTags,
+            $this->scopeConfig,
+            $this->url,
+            $this->storeManager
+        );
+
+        $formatted = $extension->storedDate('2026-03-28 01:30:00', 'short', 'datetime');
+        $this->assertStringContainsString('2026', $formatted);
+        $this->assertStringNotContainsString('2034', $formatted);
+        $this->assertSame('27-03-2026 22:30', $formatted);
+
+        $viaStoredDateFilter = $this->render("{{ created_at|stored_date('short', 'date') }}", [
+            'created_at' => '2026-03-28 15:04:05',
+        ]);
+        $this->assertSame('28-03-2026', $viaStoredDateFilter);
+        $this->assertStringContainsString('2026', $viaStoredDateFilter);
+        $this->assertStringNotContainsString('2034', $viaStoredDateFilter);
+
+        $viaDateFormatFilter = $this->render("{{ created_at|date_format('short', 'date') }}", [
+            'created_at' => '2026-03-28 15:04:05',
+        ]);
+        $this->assertSame('28-03-2026', $viaDateFormatFilter);
+        $this->assertStringNotContainsString('2034', $viaDateFormatFilter);
+    }
+
+    public static function invalidStoredDateInputs(): array
+    {
+        return [
+            'null' => [null],
+            'empty' => [''],
+            'whitespace' => ['   '],
+            'mysql zero timestamp' => ['0000-00-00 00:00:00'],
+            'garbage text' => ['not-a-date'],
+            'slash format' => ['2026/03/28 15:04:05'],
+            'impossible calendar date' => ['2026-02-31 12:00:00'],
+            'impossible hour' => ['2026-03-28 25:00:00'],
+            'non scalar array' => [['2026-03-28 12:00:00']],
+            'boolean false' => [false],
+        ];
+    }
+
+    #[DataProvider('invalidStoredDateInputs')]
+    public function testStoredDateReturnsEmptyStringOnInvalidInput(mixed $invalid): void
+    {
+        $this->timezone->expects($this->never())->method('date');
+        $this->timezone->expects($this->never())->method('formatDateTime');
+
+        $extension = new FormatExtension(
+            $this->localeFormatter,
+            $this->timezone,
+            $this->stripTags,
+            $this->scopeConfig,
+            $this->url,
+            $this->storeManager
+        );
+
+        $this->assertSame('', $extension->storedDate($invalid));
+        $this->assertSame('', $this->render('{{ v|stored_date }}', ['v' => $invalid]));
     }
 }

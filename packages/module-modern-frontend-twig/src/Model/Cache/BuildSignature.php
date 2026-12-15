@@ -38,7 +38,8 @@ class BuildSignature
      */
     public function __construct(
         private readonly PackageVersions $packageVersions,
-        private readonly TemplateNamespaces $namespaces
+        private readonly TemplateNamespaces $namespaces,
+        private readonly ?LocalTemplateDigest $localTemplateDigest = null
     ) {
     }
 
@@ -61,13 +62,21 @@ class BuildSignature
         // A namespace resolves at compile time, so a compiled template outlives a
         // change to the table and would keep pointing at the old module.
         $aliases = $this->namespaces->getSignature();
+        $localTwig = $this->localTemplateDigest?->get() ?? '';
 
         if ($identity === []) {
-            return $this->signature = self::FALLBACK . '-' . substr($aliases, 0, 8);
+            $suffix = $localTwig === ''
+                ? substr($aliases, 0, 8)
+                : substr(hash('xxh128', $aliases . ':' . $localTwig), 0, 12);
+
+            return $this->signature = self::FALLBACK . '-' . $suffix;
         }
 
         ksort($identity);
         $identity['@namespaces'] = $aliases;
+        if ($localTwig !== '') {
+            $identity['@local_twig'] = $localTwig;
+        }
 
         return $this->signature = hash('xxh128', (string)json_encode($identity));
     }

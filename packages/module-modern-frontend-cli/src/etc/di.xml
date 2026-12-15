@@ -66,6 +66,7 @@
         <arguments>
             <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
             <argument name="moduleCoverage" xsi:type="object">MageObsidian\ModernFrontend\Service\Dev\ModuleCoverageProvider</argument>
+            <argument name="edgeCacheCapabilities" xsi:type="object">MageObsidian\ModernFrontend\Api\EdgeCacheCapabilitiesInterface</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontendCli\Console\Command\FrontendDevCommand">

@@ -76,7 +76,7 @@
         {
             "id": "storefront-account-forms-attributes-and-a11y",
             "wave": 2,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "storefront",
                 "theme-default",
@@ -86,7 +86,7 @@
         {
             "id": "storefront-money-availability-and-containers",
             "wave": 2,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "storefront",
                 "theme-default",
@@ -96,7 +96,7 @@
         {
             "id": "storefront-analytics-events",
             "wave": 2,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "storefront",
                 "docs"

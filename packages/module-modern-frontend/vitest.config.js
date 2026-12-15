@@ -6,6 +6,9 @@ import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 
 export default defineConfig({
+    define: {
+        __MAGE_OBSIDIAN_DEV__: false,
+    },
     resolve: {
         alias: [
             {

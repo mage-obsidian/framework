@@ -188,3 +188,10 @@ if (document.readyState === 'loading') {
 } else {
     void start();
 }
+
+export {
+    mountIslands,
+    swapRegion,
+    createFragmentStyleAdopter,
+    adoptFragmentStyles,
+} from 'MageObsidian_ModernFrontend::js/fragments';

@@ -15,8 +15,10 @@ use Magento\Framework\Phrase\Renderer\Placeholder;
 use MageObsidian\ModernFrontend\Service\Vue\IslandMarkup;
 use Magento\Framework\App\RequestInterface;
 use Magento\Framework\View\Asset\Repository;
+use Magento\Framework\View\Helper\SecureHtmlRenderer;
 use MageObsidian\ModernFrontend\Model\Image\ImageDimensions;
 use MageObsidian\ModernFrontend\Model\Image\ImageRenderer;
+use MageObsidian\ModernFrontend\Service\Csp\InlineStylePolicy;
 use MageObsidian\ModernFrontend\ViewModel\Image;
 use MageObsidian\ModernFrontendTwig\Model\Template\BridgeFunctions;
 use MageObsidian\ModernFrontendTwig\Model\Template\ScriptTag;
@@ -330,6 +332,43 @@ class TwigRenderTest extends TestCase
 
         $this->assertStringContainsString('srcset="https://acme.test/a-320.jpg 320w"', $output);
         $this->assertStringContainsString('sizes="(min-width: 48rem) 25vw, 50vw"', $output);
+    }
+
+    public function testInlineStyleAndStyleRulesEmitDataAttributeInsideEsiBlock(): void
+    {
+        $secureRenderer = $this->createMock(SecureHtmlRenderer::class);
+        $secureRenderer->expects($this->never())->method('renderTag');
+        $policy = $this->createStub(InlineStylePolicy::class);
+        $policy->method('allowsInlineStyles')->willReturn(false);
+
+        $escaper = $this->createStub(Escaper::class);
+        $environment = new Environment(new ArrayLoader([
+            'primary_nav' => '{{ inline_style(".nav{display:flex}") }}{{ style_rules({ ".nav-col": "width:25%" }) }}',
+        ]), ['cache' => false, 'autoescape' => 'html']);
+        $environment->addExtension(new MageObsidianExtension(
+            new BridgeFunctions(),
+            $escaper,
+            new IslandMarkup(),
+            $this->createStub(ViewFileInliner::class),
+            $this->createStub(ScriptTag::class),
+            new StyleTag($secureRenderer, $policy),
+            $this->image()
+        ));
+
+        $esiBlock = new class {
+            public function getTtl(): int
+            {
+                return 3600;
+            }
+        };
+
+        $output = $environment->render('primary_nav', ['block' => $esiBlock]);
+
+        $this->assertSame(
+            '<template data-mage-obsidian-style=".nav{display:flex}"></template>'
+            . '<template data-mage-obsidian-style=".nav-col{width:25%}"></template>',
+            $output
+        );
     }
 
     /**

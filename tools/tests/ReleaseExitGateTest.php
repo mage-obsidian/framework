@@ -466,9 +466,11 @@ final class ReleaseExitGateTest extends TestCase
 
     public function testCriterionFiveFailsWhenAnArchiveIsMissingNotice(): void
     {
+        $manifest = $this->manifest;
+        $manifest['supplyChain']['archive']['packageRequiredFiles'] = ['storefront/shop' => ['NOTICE']];
         $this->archives->withEntries('storefront-shop.zip', ['LICENSE', 'composer.json']);
 
-        $result = $this->gate()->evaluateSupplyChain();
+        $result = $this->gate($manifest)->evaluateSupplyChain();
 
         $this->assertFails($result, 'archive of storefront/shop is missing NOTICE');
         self::assertCount(1, $result->violations);

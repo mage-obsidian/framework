@@ -1654,16 +1654,16 @@
         },
         {
             "name": "laminas/laminas-filter",
-            "version": "2.43.0",
+            "version": "2.43.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/laminas/laminas-filter.git",
-                "reference": "c642cb8a3c7af900a38332e1751e5e197d0ba9ec"
+                "reference": "cccc566edf19afde78e4da27dc3466ef1cabc87c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/laminas/laminas-filter/zipball/c642cb8a3c7af900a38332e1751e5e197d0ba9ec",
-                "reference": "c642cb8a3c7af900a38332e1751e5e197d0ba9ec",
+                "url": "https://api.github.com/repos/laminas/laminas-filter/zipball/cccc566edf19afde78e4da27dc3466ef1cabc87c",
+                "reference": "cccc566edf19afde78e4da27dc3466ef1cabc87c",
                 "shasum": ""
             },
             "require": {
@@ -1730,20 +1730,20 @@
                     "type": "custom"
                 }
             ],
-            "time": "2026-11-19T12:20:46+00:00"
+            "time": "2026-12-11T16:41:30+00:00"
         },
         {
             "name": "laminas/laminas-http",
-            "version": "2.23.1",
+            "version": "2.23.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/laminas/laminas-http.git",
-                "reference": "9462fc84330d25b23383823831380abb33907fdd"
+                "reference": "d593d9ea37a270355f56f17b19b5ce09de224eff"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/laminas/laminas-http/zipball/9462fc84330d25b23383823831380abb33907fdd",
-                "reference": "9462fc84330d25b23383823831380abb33907fdd",
+                "url": "https://api.github.com/repos/laminas/laminas-http/zipball/d593d9ea37a270355f56f17b19b5ce09de224eff",
+                "reference": "d593d9ea37a270355f56f17b19b5ce09de224eff",
                 "shasum": ""
             },
             "require": {
@@ -1795,7 +1795,7 @@
                     "type": "custom"
                 }
             ],
-            "time": "2025-12-05T11:02:08+00:00"
+            "time": "2026-12-11T15:09:34+00:00"
         },
         {
             "name": "laminas/laminas-i18n",

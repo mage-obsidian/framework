@@ -305,18 +305,36 @@ final class ReleaseExitGate
         $config = $this->manifest['docs'];
         $repoPath = $this->repoPath((string) $config['repo']);
         $violations = [];
+        $python = is_file($repoPath . '/.venv/bin/python3') ? $repoPath . '/.venv/bin/python3' : 'python3';
+        $mkdocs = is_file($repoPath . '/.venv/bin/mkdocs') ? $repoPath . '/.venv/bin/mkdocs' : 'mkdocs';
+        $siteDir = isset($config['siteDir']) && is_string($config['siteDir']) && trim($config['siteDir']) !== ''
+            ? $config['siteDir']
+            : null;
 
-        foreach ((array) $config['checks'] as $check) {
-            $result = $this->runner->run(['python3', '-m', 'docs_checks', (string) $check], $repoPath, ['PYTHONPATH' => 'scripts']);
+        if (($config['strictBuild'] ?? false) === true) {
+            $buildArgv = [$mkdocs, 'build', '--strict'];
+            if ($siteDir !== null) {
+                $buildArgv[] = '-d';
+                $buildArgv[] = $siteDir;
+            }
+            $result = $this->runner->run($buildArgv, $repoPath);
             if (!$result->succeeded()) {
-                $violations[] = sprintf('docs_checks %s failed (exit %d): %s', (string) $check, $result->exitCode, $this->tail($result->output));
+                $violations[] = sprintf('mkdocs build --strict failed (exit %d): %s', $result->exitCode, $this->tail($result->output));
             }
         }
 
-        if (($config['strictBuild'] ?? false) === true) {
-            $result = $this->runner->run(['mkdocs', 'build', '--strict'], $repoPath);
+        foreach ((array) $config['checks'] as $check) {
+            if (is_array($check)) {
+                $name = (string) ($check['name'] ?? '');
+                $args = array_map(static fn (mixed $v): string => (string) $v, (array) ($check['args'] ?? []));
+            } else {
+                $name = (string) $check;
+                $args = [];
+            }
+            $argv = [$python, '-m', 'docs_checks', $name, ...$args];
+            $result = $this->runner->run($argv, $repoPath, ['PYTHONPATH' => 'scripts']);
             if (!$result->succeeded()) {
-                $violations[] = sprintf('mkdocs build --strict failed (exit %d): %s', $result->exitCode, $this->tail($result->output));
+                $violations[] = sprintf('docs_checks %s failed (exit %d): %s', $name, $result->exitCode, $this->tail($result->output));
             }
         }
 
@@ -906,14 +924,18 @@ final class ReleaseExitGate
 
         $violations = [];
         $exempt = (array) ($config['exemptPackages'] ?? []);
+        $perPackage = is_array($config['packageRequiredFiles'] ?? null) ? $config['packageRequiredFiles'] : [];
         foreach ((array) $config['repos'] as $repo) {
             $pattern = $this->repoPath((string) $repo) . '/' . trim((string) $config['packagesGlob'], '/') . '/composer.json';
             foreach (glob($pattern) ?: [] as $manifest) {
                 $package = basename(dirname($manifest));
-                if (in_array($package, $exempt, true) || in_array($repo . '/' . $package, $exempt, true)) {
+                $qualified = $repo . '/' . $package;
+                if (in_array($package, $exempt, true) || in_array($qualified, $exempt, true)) {
                     continue;
                 }
-                $violations = [...$violations, ...$this->packageArchiveViolations((string) $repo, $package, dirname($manifest), (array) $config['requiredFiles'])];
+                $extra = (array) ($perPackage[$qualified] ?? $perPackage[$package] ?? []);
+                $requiredFiles = array_values(array_unique([...(array) $config['requiredFiles'], ...$extra]));
+                $violations = [...$violations, ...$this->packageArchiveViolations((string) $repo, $package, dirname($manifest), $requiredFiles)];
             }
         }
 

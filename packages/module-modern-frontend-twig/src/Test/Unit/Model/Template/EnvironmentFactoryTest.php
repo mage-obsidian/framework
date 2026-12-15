@@ -10,12 +10,15 @@ declare(strict_types=1);
 namespace MageObsidian\ModernFrontendTwig\Test\Unit\Model\Template;
 
 use Magento\Framework\App\State;
+use Magento\Framework\Escaper;
 use MageObsidian\ModernFrontendTwig\Model\Cache\CompiledTemplateCache;
 use MageObsidian\ModernFrontendTwig\Model\Template\EnvironmentFactory;
 use MageObsidian\ModernFrontendTwig\Model\Template\FilesystemLoader;
 use PHPUnit\Framework\TestCase;
 use Twig\Environment;
 use Twig\Extension\AbstractExtension;
+use Twig\Runtime\EscaperRuntime;
+use Twig\Source;
 use Twig\TwigFilter;
 
 /**
@@ -37,15 +40,27 @@ class EnvironmentFactoryTest extends TestCase
     private function factory(
         array $extensions,
         string|false|null $cacheDirectory = null,
-        string $mode = State::MODE_PRODUCTION
+        string $mode = State::MODE_PRODUCTION,
+        ?Escaper $escaper = null,
+        array $templates = []
     ): EnvironmentFactory {
         $loader = $this->createMock(FilesystemLoader::class);
+        if ($templates !== []) {
+            $loader->method('getSourceContext')->willReturnCallback(
+                static fn(string $name): Source => new Source($templates[$name] ?? '', $name)
+            );
+            $loader->method('getCacheKey')->willReturnCallback(static fn(string $name): string => $name);
+            $loader->method('isFresh')->willReturn(true);
+            $loader->method('exists')->willReturnCallback(
+                static fn(string $name): bool => array_key_exists($name, $templates)
+            );
+        }
         $compiledCache = $this->createMock(CompiledTemplateCache::class);
-        $compiledCache->method('getDirectory')->willReturn($cacheDirectory ?? sys_get_temp_dir());
+        $compiledCache->method('getDirectory')->willReturn($cacheDirectory ?? false);
         $state = $this->createMock(State::class);
         $state->method('getMode')->willReturn($mode);
 
-        return new EnvironmentFactory($loader, $compiledCache, $state, $extensions);
+        return new EnvironmentFactory($loader, $compiledCache, $state, $extensions, $escaper);
     }
 
     private function markerExtension(): AbstractExtension
@@ -104,5 +119,34 @@ class EnvironmentFactoryTest extends TestCase
     public function testKeepsAutoReloadOnInDefaultMode(): void
     {
         $this->assertTrue($this->factory([], null, State::MODE_DEFAULT)->create()->isAutoReload());
+    }
+
+    public function testConfiguresEscaperRuntimeHtmlEscaperDelegatingToMagentoEscaper(): void
+    {
+        $escaper = new Escaper();
+        $environment = $this->factory(
+            [],
+            false,
+            State::MODE_PRODUCTION,
+            $escaper,
+            [
+                't' => '{{ brand }} | {{ raw_amp }} | {{ xss }} | {{ brand|e }} | {{ brand|escape("html") }}',
+            ]
+        )->create();
+
+        $escapers = $environment->getRuntime(EscaperRuntime::class)->getEscapers();
+        $this->assertArrayHasKey('html', $escapers);
+        $this->assertSame('Acme&trade;', $escapers['html']('Acme&trade;', 'UTF-8'));
+
+        $rendered = $environment->render('t', [
+            'brand' => 'Acme&trade;',
+            'raw_amp' => 'Tom & Jerry',
+            'xss' => '<script>alert("x")</script>',
+        ]);
+
+        $this->assertSame(
+            'Acme&trade; | Tom &amp; Jerry | &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; | Acme&trade; | Acme&trade;',
+            $rendered
+        );
     }
 }

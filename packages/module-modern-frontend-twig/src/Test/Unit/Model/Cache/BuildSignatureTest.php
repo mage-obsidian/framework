@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace MageObsidian\ModernFrontendTwig\Test\Unit\Model\Cache;
 
 use MageObsidian\ModernFrontendTwig\Model\Cache\BuildSignature;
+use MageObsidian\ModernFrontendTwig\Model\Cache\LocalTemplateDigest;
 use MageObsidian\ModernFrontendTwig\Model\Cache\PackageVersions;
 use MageObsidian\ModernFrontendTwig\Model\Template\TemplateNamespaces;
 use PHPUnit\Framework\TestCase;
@@ -21,15 +22,62 @@ use PHPUnit\Framework\TestCase;
  */
 class BuildSignatureTest extends TestCase
 {
-    private function signature(array $rawData, string $aliases = 'aliases'): string
+    private ?string $scratchRoot = null;
+
+    protected function tearDown(): void
     {
+        if ($this->scratchRoot !== null && is_dir($this->scratchRoot)) {
+            $this->removeTree($this->scratchRoot);
+            $this->scratchRoot = null;
+        }
+    }
+
+    private function signature(
+        array $rawData,
+        string $aliases = 'aliases',
+        ?LocalTemplateDigest $localDigest = null
+    ): string {
         $packageVersions = $this->createMock(PackageVersions::class);
         $packageVersions->method('getAll')->willReturn($rawData);
 
         $namespaces = $this->createMock(TemplateNamespaces::class);
         $namespaces->method('getSignature')->willReturn($aliases);
 
-        return (new BuildSignature($packageVersions, $namespaces))->get();
+        return (new BuildSignature($packageVersions, $namespaces, $localDigest))->get();
+    }
+
+    private function createScratchRoot(): string
+    {
+        $base = dirname(__DIR__, 5) . '/.claude-tmp';
+        if (!is_dir($base)) {
+            mkdir($base, 0o775, true);
+        }
+        $root = $base . '/build-sig-' . bin2hex(random_bytes(6));
+        mkdir($root, 0o775, true);
+
+        return $this->scratchRoot = $root;
+    }
+
+    private function writeLocalFile(string $root, string $relativePath, string $contents): void
+    {
+        $fullPath = $root . '/' . ltrim($relativePath, '/');
+        $dir = dirname($fullPath);
+        if (!is_dir($dir)) {
+            mkdir($dir, 0o775, true);
+        }
+        file_put_contents($fullPath, $contents);
+    }
+
+    private function removeTree(string $directory): void
+    {
+        foreach (scandir($directory) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..') {
+                continue;
+            }
+            $path = $directory . '/' . $entry;
+            is_dir($path) && !is_link($path) ? $this->removeTree($path) : @unlink($path);
+        }
+        @rmdir($directory);
     }
 
     private function rawData(string $version, string $reference): array
@@ -116,5 +164,35 @@ class BuildSignatureTest extends TestCase
         $buildSignature = new BuildSignature($packageVersions, $this->createMock(TemplateNamespaces::class));
 
         $this->assertSame($buildSignature->get(), $buildSignature->get());
+    }
+
+    public function testIncludesDeterministicDigestOfLocalTwigFilesUnderAppDesignAndAppCode(): void
+    {
+        $root = $this->createScratchRoot();
+        $this->writeLocalFile($root, 'app/design/frontend/Acme/shop/Magento_Catalog/templates/card.twig', '<div>v1</div>');
+        $this->writeLocalFile($root, 'app/code/Acme/Promo/view/frontend/templates/banner.twig', '<section>p1</section>');
+        $this->writeLocalFile($root, 'app/code/Acme/Promo/Model/Banner.php', '<?php class Banner {}');
+
+        $digest = LocalTemplateDigest::forRoot($root);
+        $initial = $this->signature($this->rawData('3.1.0.0', 'abc'), 'aliases', $digest);
+
+        $this->assertSame($initial, $this->signature($this->rawData('3.1.0.0', 'abc'), 'aliases', LocalTemplateDigest::forRoot($root)));
+
+        $this->writeLocalFile($root, 'app/code/Acme/Promo/Model/Banner.php', '<?php class Banner { public int $x = 1; }');
+        $this->assertSame($initial, $this->signature($this->rawData('3.1.0.0', 'abc'), 'aliases', LocalTemplateDigest::forRoot($root)));
+
+        $this->writeLocalFile($root, 'app/design/frontend/Acme/shop/Magento_Catalog/templates/card.twig', '<div>v2</div>');
+        $afterDesignEdit = $this->signature($this->rawData('3.1.0.0', 'abc'), 'aliases', LocalTemplateDigest::forRoot($root));
+        $this->assertNotSame($initial, $afterDesignEdit);
+
+        $this->writeLocalFile($root, 'app/code/Acme/Promo/view/frontend/templates/banner.twig', '<section>p2</section>');
+        $afterCodeEdit = $this->signature($this->rawData('3.1.0.0', 'abc'), 'aliases', LocalTemplateDigest::forRoot($root));
+        $this->assertNotSame($afterDesignEdit, $afterCodeEdit);
+
+        $fallbackBefore = $this->signature([], 'aliases', LocalTemplateDigest::forRoot($root));
+        $this->writeLocalFile($root, 'app/code/Acme/Promo/view/frontend/templates/extra.twig', '<span>extra</span>');
+        $fallbackAfter = $this->signature([], 'aliases', LocalTemplateDigest::forRoot($root));
+        $this->assertStringStartsWith(BuildSignature::FALLBACK . '-', $fallbackAfter);
+        $this->assertNotSame($fallbackBefore, $fallbackAfter);
     }
 }

@@ -11,6 +11,7 @@ namespace MageObsidian\ModernFrontendTwig\Test\Unit\Model\Template;
 
 use BadMethodCallException;
 use DateTime;
+use DateTimeInterface;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
@@ -194,7 +195,7 @@ class EnvironmentFactoryWiringTest extends TestCase
         $previousRenderer = $this->swapPhraseRenderer(new Placeholder());
         try {
             $renderedByPath = $environment->render($childCardPath, [
-                'title' => '<Unsafe & Co>',
+                'title' => '<Unsafe & Co>&trade;',
                 'url_target' => 'https://acme.test/bag?c=1&v=2',
                 'summary' => '<b>Leather</b> <i>Bag</i>',
                 'qty' => 1250,
@@ -209,7 +210,7 @@ class EnvironmentFactoryWiringTest extends TestCase
 
         self::assertStringContainsString('<span>ChildTheme</span><span>BaseTheme</span><span>BASE</span>', $renderedByPath);
         self::assertStringContainsString('<span class="price">$99.00</span>', $renderedByPath);
-        self::assertStringContainsString('<h2>&lt;Unsafe &amp; Co&gt;</h2>', $renderedByPath);
+        self::assertStringContainsString('<h2>&lt;Unsafe &amp; Co&gt;&trade;</h2>', $renderedByPath);
         self::assertStringContainsString('href="https://acme.test/bag?c=1&amp;v=2"', $renderedByPath);
         self::assertStringNotContainsString('&amp;amp;', $renderedByPath);
         self::assertStringContainsString('>Leather Bag</a>', $renderedByPath);
@@ -382,21 +383,22 @@ class EnvironmentFactoryWiringTest extends TestCase
         );
 
         $appState = new State($this->createConfigScope(), $options['mode'] ?? State::MODE_PRODUCTION);
-        $extensions = $this->instantiateExtensionsFromDiXml();
+        $escaper = $this->createRealEscaper();
+        $extensions = $this->instantiateExtensionsFromDiXml($escaper);
 
         return [
-            new EnvironmentFactory($loader, $compiledCache, $appState, $extensions),
+            new EnvironmentFactory($loader, $compiledCache, $appState, $extensions, $escaper),
             $compiledCache,
             $namespaces,
         ];
     }
 
-    private function instantiateExtensionsFromDiXml(): array
+    private function instantiateExtensionsFromDiXml(?Escaper $escaper = null): array
     {
         $diPath = dirname(__DIR__, 4) . '/etc/di.xml';
         $configured = $this->readWiredExtensionsFromDiXml($diPath);
 
-        $escaper = $this->createRealEscaper();
+        $escaper ??= $this->createRealEscaper();
         $secureRenderer = new SecureHtmlRenderer(new HtmlRenderer($escaper), new Random());
         $inlineStylePolicy = $this->createInlineStylePolicy(false);
         $viteResolver = $this->createViteResolver();
@@ -973,6 +975,9 @@ class EnvironmentFactoryWiringTest extends TestCase
 
             public function date($date = null, $locale = null, $useTimezone = true, $includeTime = true): DateTime
             {
+                if ($date instanceof DateTimeInterface) {
+                    return DateTime::createFromInterface($date);
+                }
                 return is_string($date) ? new DateTime($date) : new DateTime('@0');
             }
 
@@ -1004,7 +1009,7 @@ class EnvironmentFactoryWiringTest extends TestCase
                 $timezone = null,
                 $pattern = null
             ): string {
-                $dt = $date instanceof DateTime ? $date : new DateTime((string)$date);
+                $dt = $date instanceof DateTimeInterface ? DateTime::createFromInterface($date) : new DateTime((string)$date);
                 return $dt->format('Y-m-d');
             }
 

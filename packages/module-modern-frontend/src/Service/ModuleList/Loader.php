@@ -9,6 +9,9 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontend\Service\ModuleList;
 
+use DOMDocument;
+use DOMElement;
+use DOMXPath;
 use Generator;
 use Magento\Framework\App\DeploymentConfig;
 use Magento\Framework\App\DeploymentConfig\FileReader;
@@ -62,13 +65,14 @@ class Loader
             // load. A broken XSD (ValidationSchemaException) is our bug and is
             // left to propagate loudly.
             try {
-                new Dom($contents, $this->validationState, schemaFile: $schemaPath);
-                $parsed = $this->parser->loadXML($contents)->xmlToArray();
-                $configNode = is_array($parsed['config'] ?? null) ? $parsed['config'] : [];
-                $data = is_array($configNode['_value'] ?? null) ? $configNode['_value'] : $configNode;
+                $dom = new Dom($contents, $this->validationState, schemaFile: $schemaPath);
+                $parsed = $this->parseDescriptor($dom->getDom());
                 $result[$moduleName] = [
                     'name' => $moduleName,
-                    'data' => $data,
+                    'data' => $parsed['data'],
+                    'covers' => $parsed['covers'],
+                    'adopts' => $parsed['adopts'],
+                    'csp' => $parsed['csp'],
                     'path' => $filePath,
                 ];
             } catch (ValidationException $e) {
@@ -159,5 +163,63 @@ class Loader
         }
 
         return $schemaPath;
+    }
+
+    private function parseDescriptor(DOMDocument $document): array
+    {
+        $xpath = new DOMXPath($document);
+
+        $features = [];
+        $featureNodes = $xpath->query('/config/features/*');
+        if ($featureNodes !== false) {
+            foreach ($featureNodes as $node) {
+                if ($node instanceof DOMElement) {
+                    $features[$node->localName] = trim($node->textContent);
+                }
+            }
+        }
+
+        $covers = $this->extractAttributeValues($xpath, '/config/covers/module', 'name');
+        $adopts = $this->extractAttributeValues($xpath, '/config/adopts', 'module');
+        $cspHandles = $this->extractAttributeValues($xpath, '/config/csp/handle', 'name');
+
+        $data = ['features' => $features];
+        if ($covers !== []) {
+            $data['covers'] = $covers;
+        }
+        if ($adopts !== []) {
+            $data['adopts'] = $adopts;
+        }
+        if ($cspHandles !== []) {
+            $data['csp'] = ['handles' => $cspHandles];
+        }
+
+        return [
+            'data' => $data,
+            'covers' => $covers,
+            'adopts' => $adopts,
+            'csp' => ['handles' => $cspHandles],
+        ];
+    }
+
+    private function extractAttributeValues(DOMXPath $xpath, string $expression, string $attribute): array
+    {
+        $values = [];
+        $nodes = $xpath->query($expression);
+        if ($nodes === false) {
+            return [];
+        }
+
+        foreach ($nodes as $node) {
+            if (!$node instanceof DOMElement) {
+                continue;
+            }
+            $value = trim($node->getAttribute($attribute));
+            if ($value !== '') {
+                $values[$value] = true;
+            }
+        }
+
+        return array_keys($values);
     }
 }

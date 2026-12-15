@@ -4,8 +4,22 @@
 // SPDX-License-Identifier: MIT
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { bool, int, list, map, num, shape, strictShape, text } from "../../runtime/payload.ts";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import * as payload from "../../runtime/payload.ts";
+import {
+    bool,
+    int,
+    list,
+    map,
+    num,
+    shape,
+    strictShape,
+    text,
+    type Decoded,
+    type Decoder,
+    type Fields,
+    type Shape,
+} from "../../runtime/payload.ts";
 
 describe("strictShape", () => {
     const decodeItem = strictShape({
@@ -163,5 +177,69 @@ describe("strictShape", () => {
         );
 
         expect(runtimeSource).toBe(frontendSource);
+    });
+});
+
+describe("public API contract", () => {
+    it("exposes exactly the documented decoder factories", () => {
+        expect(Object.keys(payload).sort()).toEqual([
+            "bool",
+            "int",
+            "list",
+            "map",
+            "num",
+            "shape",
+            "strictShape",
+            "text",
+        ]);
+        for (const factory of Object.values(payload)) {
+            expect(typeof factory).toBe("function");
+        }
+    });
+
+    it("keeps every factory returning a decoder that never throws", () => {
+        const decoders: Decoder<unknown>[] = [
+            int(0),
+            num(0),
+            bool(false),
+            text(""),
+            list(text("")),
+            map(int(0)),
+            shape({ id: int(0) }),
+            strictShape({ id: int(0) }),
+        ];
+
+        for (const decoder of decoders) {
+            expect(typeof decoder).toBe("function");
+            for (const input of [undefined, null, 0, "x", [], {}, Symbol("x")]) {
+                expect(() => decoder(input)).not.toThrow();
+            }
+        }
+    });
+
+    it("types scalar decoders with their fallback", () => {
+        expectTypeOf(int(0)).toEqualTypeOf<Decoder<number>>();
+        expectTypeOf(int(null)).toEqualTypeOf<Decoder<number | null>>();
+        expectTypeOf(num(0)).toEqualTypeOf<Decoder<number>>();
+        expectTypeOf(bool(false)).toEqualTypeOf<Decoder<boolean>>();
+        expectTypeOf(bool(null)).toEqualTypeOf<Decoder<boolean | null>>();
+        expectTypeOf(text("")).toEqualTypeOf<Decoder<string>>();
+        expectTypeOf(text(undefined)).toEqualTypeOf<Decoder<string | undefined>>();
+    });
+
+    it("types collection decoders without nullish members", () => {
+        expectTypeOf(list(int(null))).toEqualTypeOf<Decoder<number[]>>();
+        expectTypeOf(map(text(null))).toEqualTypeOf<Decoder<Record<string, string>>>();
+    });
+
+    it("types shape and strictShape through the exported helper types", () => {
+        const fields = { id: int(0), code: text("") };
+
+        expectTypeOf(fields).toExtend<Fields>();
+        expectTypeOf(shape(fields)).toEqualTypeOf<Decoder<Shape<typeof fields> | null>>();
+        expectTypeOf(strictShape(fields)).toEqualTypeOf<Decoder<Shape<typeof fields> | null>>();
+        expectTypeOf<Shape<typeof fields>>().toEqualTypeOf<{ id: number; code: string }>();
+        expectTypeOf<Decoded<Decoder<boolean>>>().toEqualTypeOf<boolean>();
+        expectTypeOf<Decoded<string>>().toEqualTypeOf<never>();
     });
 });

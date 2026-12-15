@@ -18,6 +18,7 @@ use Magento\Framework\Filesystem\DriverInterface;
 use Magento\Framework\Module\ModuleListInterface;
 use Magento\Framework\ObjectManager\ConfigLoaderInterface;
 use Magento\Framework\Phrase;
+use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
 use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
 use MageObsidian\ModernFrontend\Api\Data\ConfigInterface;
@@ -138,11 +139,72 @@ final class FrontendDoctorCommandTest extends TestCase
         );
     }
 
+    public function testWarnsWithoutFailingWhenWithdrawIncompletableMethodsIsZero(): void
+    {
+        $tester = new CommandTester($this->healthyDoctorCommand('0'));
+        $exitCode = $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertStringContainsString('! WARN', $display);
+        $this->assertStringContainsString('Checkout payment withdrawal', $display);
+        $this->assertStringContainsString(DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH . ' 1', $display);
+    }
+
+    public function testWarnsWhenWithdrawIncompletableMethodsIsZeroOnlyInAStoreView(): void
+    {
+        $tester = new CommandTester($this->healthyDoctorCommand(null, ['b2b' => '0']));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('Checkout payment withdrawal', $display);
+        $this->assertStringContainsString('! WARN', $display);
+    }
+
+    public function testStaysSilentWhenWithdrawIncompletableMethodsIsOne(): void
+    {
+        $tester = new CommandTester($this->healthyDoctorCommand('1'));
+        $exitCode = $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertStringNotContainsString('! WARN', $display);
+        $this->assertStringContainsString('Checkout payment withdrawal', $display);
+    }
+
+    public function testStaysSilentWhenWithdrawIncompletableMethodsIsUnset(): void
+    {
+        $tester = new CommandTester($this->healthyDoctorCommand(null));
+        $exitCode = $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertSame(Command::SUCCESS, $exitCode);
+        $this->assertStringNotContainsString('! WARN', $display);
+    }
+
+    private function healthyDoctorCommand(?string $withdrawDefault, array $withdrawByStore = []): FrontendDoctorCommand
+    {
+        $tailwind = $this->createStub(TailwindCli::class);
+        $tailwind->method('isAvailable')->willReturn(true);
+        $tailwind->method('getBinaryPath')->willReturn('/magento/bin/tailwindcss');
+        $tailwind->method('getVersion')->willReturn('4.1.0');
+
+        $files = [
+            '/magento/vite/.env' => "VITE_SERVER_HOST=127.0.0.1\nVITE_SERVER_PORT=5173\nVITE_SERVER_SECURE=0\nVITE_HMR_PATH=/@vite\nMAGENTO_HOST=shop.test\nVITE_SERVER_ALLOWED_HOSTS=shop.test\n",
+            '/magento/vite/package.json' => '{"dependencies":{"mage-obsidian":"^4.5.0"}}',
+            '/magento/vite/node_modules/mage-obsidian/package.json' => '{"version":"4.5.0"}',
+        ];
+
+        return $this->doctorCommand($tailwind, $files, [], null, $withdrawDefault, $withdrawByStore);
+    }
+
     private function doctorCommand(
         TailwindCli $tailwind,
         array $files,
         array $dirs,
-        ?ModuleCoverageProvider $coverageProvider = null
+        ?ModuleCoverageProvider $coverageProvider = null,
+        ?string $withdrawDefault = null,
+        array $withdrawByStore = []
     ): FrontendDoctorCommand {
         $state = $this->createStub(State::class);
         $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
@@ -185,10 +247,27 @@ final class FrontendDoctorCommandTest extends TestCase
         ]);
 
         $scopeConfig = $this->createStub(ScopeConfigInterface::class);
-        $scopeConfig->method('getValue')->willReturn('2');
+        $scopeConfig->method('getValue')->willReturnCallback(
+            static function (string $path, ?string $scope = null, ?string $code = null) use (
+                $withdrawDefault,
+                $withdrawByStore
+            ): ?string {
+                if ($path === DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH) {
+                    return $code === null ? $withdrawDefault : ($withdrawByStore[$code] ?? $withdrawDefault);
+                }
 
+                return '2';
+            }
+        );
+
+        $stores = [];
+        foreach (array_keys($withdrawByStore) as $code) {
+            $store = $this->createStub(Store::class);
+            $store->method('getCode')->willReturn($code);
+            $stores[] = $store;
+        }
         $storeManager = $this->createStub(StoreManagerInterface::class);
-        $storeManager->method('getStores')->willReturn([]);
+        $storeManager->method('getStores')->willReturn($stores);
 
         $cmsDelta = $this->createStub(DeltaStylesheet::class);
         $cmsDelta->method('state')->willReturn(['classes' => 0, 'bytes' => 0, 'themes' => 0, 'unresolved' => [], 'hash' => '']);

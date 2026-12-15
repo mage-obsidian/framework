@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2026 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
 import { describe, it, expect } from "vitest";
+import * as payload from "../../view/frontend/web/js/payload.ts";
 import {
     bool,
     int,
@@ -382,5 +383,20 @@ describe("every factory", () => {
         for (const value of ODD_VALUES) {
             expect(() => decode(value)).not.toThrow();
         }
+    });
+});
+
+describe("public API contract", () => {
+    it("exposes exactly the documented decoder factories", () => {
+        expect(Object.keys(payload).sort()).toEqual([
+            "bool",
+            "int",
+            "list",
+            "map",
+            "num",
+            "shape",
+            "strictShape",
+            "text",
+        ]);
     });
 });

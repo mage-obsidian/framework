@@ -46,6 +46,8 @@ class DevDiagnostics
 
     public const PAGE_CACHE_IDENTIFIER_INTERFACE = 'Magento\Framework\App\PageCache\IdentifierInterface';
 
+    public const WITHDRAW_INCOMPLETABLE_METHODS_PATH = 'checkout/mage_obsidian/withdraw_incompletable_methods';
+
     public const PAGE_CACHE_VARY_ISSUE_URL = 'https://github.com/magento/magento2/issues/40474';
 
     /**
@@ -523,6 +525,29 @@ class DevDiagnostics
                 implode(', ', $varyingDimensions)
             ),
             $hint
+        );
+    }
+
+    public function evaluateWithdrawIncompletableMethods(?string $value): CheckResult
+    {
+        if ($value === null || trim($value) !== '0') {
+            return CheckResult::ok(
+                'Checkout payment withdrawal',
+                'Payment methods the storefront cannot complete are withdrawn from checkout.'
+            );
+        }
+
+        return CheckResult::warn(
+            'Checkout payment withdrawal',
+            sprintf(
+                '%s is 0: payment methods the storefront cannot complete stay selectable, so shoppers can '
+                . 'place orders that can never be collected.',
+                self::WITHDRAW_INCOMPLETABLE_METHODS_PATH
+            ),
+            sprintf(
+                'Once every payment adapter is verified, switch it to 1: bin/magento config:set %s 1',
+                self::WITHDRAW_INCOMPLETABLE_METHODS_PATH
+            )
         );
     }
 

@@ -133,6 +133,7 @@ class FrontendDoctorCommand extends Command
                 $cmsDeltaState['unresolved']
             ),
             $this->diagnostics->evaluateCmsBaseline($this->cmsDelta->baselineStatuses()),
+            $this->diagnostics->evaluateWithdrawIncompletableMethods($this->resolveWithdrawIncompletableMethods()),
             $this->diagnostics->evaluateJsEngine(
                 $this->diagnostics->extractJsEngineRange($this->readRootFile(self::VITE_MANIFEST_PATH)),
                 $this->diagnostics->extractJsEngineVersion($this->readRootFile(self::VITE_INSTALLED_ENGINE_PATH))
@@ -207,6 +208,32 @@ class FrontendDoctorCommand extends Command
         }
 
         return [];
+    }
+
+    private function resolveWithdrawIncompletableMethods(): ?string
+    {
+        $values = [$this->scopeConfig->getValue(DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH)];
+        foreach ($this->storeManager->getStores() as $store) {
+            $values[] = $this->scopeConfig->getValue(
+                DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH,
+                ScopeInterface::SCOPE_STORE,
+                $store->getCode()
+            );
+        }
+
+        foreach ($values as $value) {
+            if ($value !== null && trim((string)$value) === '0') {
+                return '0';
+            }
+        }
+
+        foreach ($values as $value) {
+            if ($value !== null) {
+                return (string)$value;
+            }
+        }
+
+        return null;
     }
 
     private function evaluateTailwind(): CheckResult

@@ -143,7 +143,7 @@
         {
             "id": "release-exit-gate-4-5",
             "wave": 4,
-            "status": "in_progress",
+            "status": "merged",
             "repos": [
                 "framework",
                 "storefront",
@@ -217,7 +217,7 @@
             "commitKey": "storefront"
         },
         "theme-default": {
-            "path": "../theme-default",
+            "path": "../zento-obsidian/workspaces/dev/app/design/frontend/MageObsidian/default",
             "branch": "release/4.5",
             "commitKey": "theme_default"
         },

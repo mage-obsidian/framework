@@ -279,6 +279,13 @@
         <plugin name="mageObsidian_unwindBlockCacheFrames"
                 type="MageObsidian\ModernFrontend\Plugin\Csp\ScopeBlockCachePolicies"/>
     </type>
+    <type name="Magento\Csp\Model\CompositePolicyCollector">
+        <arguments>
+            <argument name="collectors" xsi:type="array">
+                <item name="mage_obsidian_cdn_origins" xsi:type="object" sortOrder="4">MageObsidian\ModernFrontend\Model\Csp\Collector\CdnOriginCollector\Proxy</item>
+            </argument>
+        </arguments>
+    </type>
     <type name="Magento\Csp\Model\Collector\DynamicCollector">
         <plugin name="mageObsidian_admitDynamicCspPolicy"
                 type="MageObsidian\ModernFrontend\Plugin\Csp\AdmitDynamicCspPolicy"

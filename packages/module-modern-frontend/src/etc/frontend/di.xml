@@ -41,11 +41,6 @@
                 type="MageObsidian\ModernFrontend\Plugin\Csp\EnforceRecommendedPolicy"/>
     </type>
     <type name="Magento\Csp\Model\CompositePolicyCollector">
-        <arguments>
-            <argument name="collectors" xsi:type="array">
-                <item name="mage_obsidian_cdn_origins" xsi:type="object" sortOrder="4">MageObsidian\ModernFrontend\Model\Csp\Collector\CdnOriginCollector\Proxy</item>
-            </argument>
-        </arguments>
         <plugin name="mageObsidian_applyRecommendedCspPolicy"
                 type="MageObsidian\ModernFrontend\Plugin\Csp\ApplyRecommendedPolicy"
                 sortOrder="10"/>

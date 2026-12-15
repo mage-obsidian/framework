@@ -127,6 +127,15 @@ class CdnOriginCollectorTest extends TestCase
         $this->assertSame($existing, $policies);
     }
 
+    public function testCollectorIsRegisteredInGlobalDiSoFrontendCompilePreservesCoreCollectors(): void
+    {
+        $globalDi = (string)file_get_contents(__DIR__ . '/../../../../../etc/di.xml');
+        $frontendDi = (string)file_get_contents(__DIR__ . '/../../../../../etc/frontend/di.xml');
+
+        $this->assertStringContainsString('mage_obsidian_cdn_origins', $globalDi);
+        $this->assertStringNotContainsString('mage_obsidian_cdn_origins', $frontendDi);
+    }
+
     private function collector(
         bool $obsidian,
         string $webUrl,

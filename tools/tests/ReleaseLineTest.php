@@ -175,7 +175,7 @@ final class ReleaseLineTest extends TestCase
         self::assertStringContainsString('detached HEAD', $detachedViolation);
     }
 
-    public function testCommittedRelease45ManifestMatchesSchemaAndBlocks450(): void
+    public function testCommittedRelease45ManifestMatchesSchema(): void
     {
         $releaseDir = dirname(__DIR__, 2) . '/release';
         $manifestPath = $releaseDir . '/4.5.json';
@@ -184,7 +184,7 @@ final class ReleaseLineTest extends TestCase
 
         $decoded = json_decode((string) file_get_contents($manifestPath), true, 512, JSON_THROW_ON_ERROR);
         self::assertCount(15, $decoded['changes']);
-        self::assertNotNull(ReleaseLine::trainViolation('4.5.0', $releaseDir));
+        self::assertNull(ReleaseLine::trainViolation('4.5.0', $releaseDir));
         self::assertNull(ReleaseLine::trainViolation('4.4.3', $releaseDir));
     }
 

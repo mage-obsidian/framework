@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Model\Template;
 
+use Magento\Framework\App\Request\Http;
+use Magento\Framework\App\RequestInterface;
 use Magento\Framework\View\Helper\SecureHtmlRenderer;
 use MageObsidian\ModernFrontend\Service\Csp\InlineStylePolicy;
 
@@ -24,15 +26,46 @@ use MageObsidian\ModernFrontend\Service\Csp\InlineStylePolicy;
  */
 class StyleTag
 {
+    public const string DATA_STYLE_ATTRIBUTE = 'data-mage-obsidian-style';
+
+    private const string ESI_ACTION = 'page_cache_block_esi';
+
+    private const string ESI_PATH = 'page_cache/block/esi';
+
     private const string ADOPT = '(function(d,c,a){var S=window.CSSStyleSheet;try{if(typeof S==="function"&&"adoptedStyleSheets" in d){var s=new S();s.replaceSync(c);d.adoptedStyleSheets=Array.prototype.slice.call(d.adoptedStyleSheets).concat([s]);return;}}catch(e){}var t=d.createElement("style");for(var k in a){t.setAttribute(k,a[k]);}t.appendChild(d.createTextNode(c));(d.head||d.documentElement).appendChild(t);})(document,%s,%s);';
+
+    private int $esiDepth = 0;
 
     /**
      * @param SecureHtmlRenderer $secureRenderer
      */
     public function __construct(
         private readonly SecureHtmlRenderer $secureRenderer,
-        private readonly InlineStylePolicy $inlineStylePolicy
+        private readonly InlineStylePolicy $inlineStylePolicy,
+        private readonly ?RequestInterface $request = null
     ) {
+    }
+
+    public function enterEsi(): void
+    {
+        $this->esiDepth++;
+    }
+
+    public function leaveEsi(): void
+    {
+        if ($this->esiDepth > 0) {
+            $this->esiDepth--;
+        }
+    }
+
+    public function withEsiContext(callable $callback): mixed
+    {
+        $this->enterEsi();
+        try {
+            return $callback();
+        } finally {
+            $this->leaveEsi();
+        }
     }
 
     /**
@@ -49,7 +82,7 @@ class StyleTag
      *
      * @return string
      */
-    public function rules(array $rules, array $attributes = []): string
+    public function rules(array $rules, array $attributes = [], bool $esi = false): string
     {
         $css = '';
         foreach ($rules as $selector => $declarations) {
@@ -60,7 +93,7 @@ class StyleTag
             $css .= sprintf('%s{%s}', $selector, $declarations);
         }
 
-        return $this->inline($css, $attributes);
+        return $this->inline($css, $attributes, $esi);
     }
 
     /**
@@ -71,10 +104,14 @@ class StyleTag
      *
      * @return string
      */
-    public function inline(string $css, array $attributes = []): string
+    public function inline(string $css, array $attributes = [], bool $esi = false): string
     {
         if (trim($css) === '') {
             return '';
+        }
+
+        if ($this->isEsi($esi)) {
+            return $this->renderEsiDataCarrier($css, $attributes);
         }
 
         if ($this->inlineStylePolicy->allowsInlineStyles()) {
@@ -82,6 +119,46 @@ class StyleTag
         }
 
         return $this->secureRenderer->renderTag('style', $attributes, $css, false);
+    }
+
+    private function isEsi(bool $explicit): bool
+    {
+        if ($explicit || $this->esiDepth > 0) {
+            return true;
+        }
+
+        if (!($this->request instanceof Http)) {
+            return false;
+        }
+
+        if (strtolower((string)$this->request->getFullActionName()) === self::ESI_ACTION) {
+            return true;
+        }
+
+        return str_contains(strtolower((string)$this->request->getPathInfo()), self::ESI_PATH);
+    }
+
+    private function renderEsiDataCarrier(string $css, array $attributes): string
+    {
+        $rendered = '';
+        foreach ($attributes as $name => $value) {
+            $attrName = trim((string)$name);
+            if (
+                $attrName === ''
+                || strtolower($attrName) === self::DATA_STYLE_ATTRIBUTE
+                || str_starts_with(strtolower($attrName), 'on')
+                || preg_match('/^[A-Za-z_:][A-Za-z0-9_.:-]*$/', $attrName) !== 1
+            ) {
+                continue;
+            }
+            $rendered .= ' ' . $attrName . '="'
+                . htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                . '"';
+        }
+
+        $encodedCss = htmlspecialchars($css, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
+        return sprintf('<template %s="%s"%s></template>', self::DATA_STYLE_ATTRIBUTE, $encodedCss, $rendered);
     }
 
     private function adoption(string $css, array $attributes): string

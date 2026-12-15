@@ -91,4 +91,13 @@
             <argument name="obsidianOnlySections" xsi:type="array"/>
         </arguments>
     </type>
+    <type name="Magento\Framework\Session\SessionStartChecker">
+        <plugin name="mageObsidian_skipCookielessSectionLoadSession"
+                type="MageObsidian\ModernFrontend\Plugin\Session\SkipCookielessSectionLoadSession"/>
+    </type>
+    <type name="MageObsidian\ModernFrontend\Plugin\Session\SkipCookielessSectionLoadSession">
+        <arguments>
+            <argument name="sessionConfig" xsi:type="object">Magento\Framework\Session\Config\ConfigInterface\Proxy</argument>
+        </arguments>
+    </type>
 </config>

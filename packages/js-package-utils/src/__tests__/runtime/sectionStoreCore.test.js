@@ -24,6 +24,11 @@ import {
     clearSectionStorage,
     partitionSections,
     createSessionMarker,
+    registerRequestDecorator,
+    clearRequestDecorators,
+    applyRequestDecorators,
+    readSectionVersions,
+    isSectionVersionStale,
 } from "../../runtime/sectionStoreCore.ts";
 
 describe("parseSectionStorage", () => {
@@ -854,5 +859,106 @@ describe("sections kept to the tab", () => {
 
         expect(readScopedSections(shared, KEYS, 7, { storage: tab, names: NAMES })).toEqual({});
         expect(tab.data).toEqual({});
+    });
+
+    it("evicts tab-only sections when cross-tab session or version moves", () => {
+        const SESSION_KEYS = { ...KEYS, session: "session", sectionVersions: "versionMap" };
+        const shared = memoryStorage({ session: "m1" });
+        const tab = memoryStorage();
+
+        writeScopedSections(
+            shared,
+            SESSION_KEYS,
+            { cart: { qty: 1 }, "obsidian-checkout": { masked: "q1" } },
+            1,
+            "v1",
+            { storage: tab, names: NAMES },
+            { cart: "v1", "obsidian-checkout": "v1" },
+            "v1",
+        );
+
+        expect(
+            readScopedSections(shared, SESSION_KEYS, 1, { storage: tab, names: NAMES }, "v1"),
+        ).toEqual({
+            cart: { qty: 1 },
+            "obsidian-checkout": { masked: "q1" },
+        });
+        expect(
+            readSectionVersions(
+                shared,
+                SESSION_KEYS,
+                { cart: { qty: 1 }, "obsidian-checkout": { masked: "q1" } },
+                { storage: tab, names: NAMES },
+            ),
+        ).toEqual({ cart: "v1", "obsidian-checkout": "v1" });
+        expect(
+            isSectionVersionStale(
+                { "obsidian-checkout": { masked: "q1" } },
+                { "obsidian-checkout": "v1" },
+                "obsidian-checkout",
+                "v1",
+            ),
+        ).toBe(false);
+        expect(
+            isSectionVersionStale(
+                { "obsidian-checkout": { masked: "q1" } },
+                { "obsidian-checkout": "v1" },
+                "obsidian-checkout",
+                "v2",
+            ),
+        ).toBe(true);
+
+        shared.setItem("session", "m2");
+        expect(
+            readScopedSections(shared, SESSION_KEYS, 1, { storage: tab, names: NAMES }, "v1"),
+        ).toEqual({ cart: { qty: 1 } });
+        expect(tab.data).toEqual({});
+    });
+});
+
+describe("request decorators", () => {
+    it("applies registered decorators in order and supports unregistering", () => {
+        const scope = {};
+        const offA = registerRequestDecorator(
+            (init, url) => ({
+                ...init,
+                headers: { "X-First": "1", "X-Url": url },
+            }),
+            scope,
+        );
+        registerRequestDecorator((init) => {
+            init.headers["X-Second"] = "2";
+        }, scope);
+
+        const decorated = applyRequestDecorators(
+            {
+                credentials: "same-origin",
+                headers: { "X-Requested-With": "XMLHttpRequest" },
+            },
+            "/es/customer/section/load/",
+            scope,
+        );
+
+        expect(decorated.credentials).toBe("same-origin");
+        expect(decorated.headers).toEqual({
+            "X-Requested-With": "XMLHttpRequest",
+            "X-First": "1",
+            "X-Url": "/es/customer/section/load/",
+            "X-Second": "2",
+        });
+
+        offA();
+        const afterOff = applyRequestDecorators(
+            { headers: { "X-Requested-With": "XMLHttpRequest" } },
+            "/es/customer/section/load/",
+            scope,
+        );
+        expect(afterOff.headers).toEqual({
+            "X-Requested-With": "XMLHttpRequest",
+            "X-Second": "2",
+        });
+
+        clearRequestDecorators(scope);
+        expect(applyRequestDecorators({ headers: {} }, "/x", scope).headers).toEqual({});
     });
 });

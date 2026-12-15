@@ -243,4 +243,40 @@
             <argument name="design" xsi:type="object">Magento\Framework\View\DesignInterface\Proxy</argument>
         </arguments>
     </type>
+    <type name="MageObsidian\ModernFrontend\Service\I18n\LocaleFallbackResolver">
+        <arguments>
+            <argument name="fallbackMap" xsi:type="array">
+                <item name="es_AR" xsi:type="string">es_ES</item>
+                <item name="es_BO" xsi:type="string">es_ES</item>
+                <item name="es_CL" xsi:type="string">es_ES</item>
+                <item name="es_CO" xsi:type="string">es_ES</item>
+                <item name="es_CR" xsi:type="string">es_ES</item>
+                <item name="es_EC" xsi:type="string">es_ES</item>
+                <item name="es_GT" xsi:type="string">es_ES</item>
+                <item name="es_MX" xsi:type="string">es_ES</item>
+                <item name="es_PA" xsi:type="string">es_ES</item>
+                <item name="es_PE" xsi:type="string">es_ES</item>
+                <item name="es_PY" xsi:type="string">es_ES</item>
+                <item name="es_UY" xsi:type="string">es_ES</item>
+                <item name="es_VE" xsi:type="string">es_ES</item>
+                <item name="fr_CA" xsi:type="string">fr_FR</item>
+                <item name="pt_PT" xsi:type="string">pt_BR</item>
+                <item name="en_AU" xsi:type="string">en_US</item>
+                <item name="en_CA" xsi:type="string">en_US</item>
+                <item name="en_GB" xsi:type="string">en_US</item>
+                <item name="en_NZ" xsi:type="string">en_US</item>
+                <item name="de_AT" xsi:type="string">de_DE</item>
+                <item name="de_CH" xsi:type="string">de_DE</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="Magento\Framework\TranslateInterface">
+        <plugin name="mageObsidian_applyRegionalLocaleFallback"
+                type="MageObsidian\ModernFrontend\Plugin\Translate\ApplyRegionalLocaleFallback"/>
+    </type>
+    <type name="MageObsidian\ModernFrontend\Block\I18nRuntime">
+        <arguments>
+            <argument name="localeFallbackResolver" xsi:type="object">MageObsidian\ModernFrontend\Service\I18n\LocaleFallbackResolver</argument>
+        </arguments>
+    </type>
 </config>

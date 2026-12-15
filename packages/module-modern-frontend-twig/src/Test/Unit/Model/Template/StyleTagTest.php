@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendTwig\Test\Unit\Model\Template;
 
+use Magento\Framework\App\Request\Http;
 use Magento\Framework\View\Helper\SecureHtmlRenderer;
 use MageObsidian\ModernFrontend\Service\Csp\InlineStylePolicy;
 use MageObsidian\ModernFrontendTwig\Model\Template\StyleTag;
@@ -129,6 +130,54 @@ class StyleTagTest extends TestCase
             '<script>…</script>',
             (new StyleTag($this->secureRenderer, $this->policy(true)))->rules(['.a' => 'color:red'])
         );
+    }
+
+    public function testEmitsDataAttributeCarrierWithoutSecureRendererWhenEsiFlagIsSet(): void
+    {
+        $this->secureRenderer->expects($this->never())->method('renderTag');
+
+        $output = $this->styleTag->inline(
+            '.primary-nav{--cols:4}a::after{content:"\"x\""}',
+            ['data-origin' => 'primary-nav', 'onclick' => 'alert(1)'],
+            true
+        );
+
+        $this->assertSame(
+            '<template data-mage-obsidian-style=".primary-nav{--cols:4}a::after{content:&quot;\&quot;x\&quot;&quot;}" data-origin="primary-nav"></template>',
+            $output
+        );
+    }
+
+    public function testDetectsPageCacheEsiSubrequestAutomatically(): void
+    {
+        $this->secureRenderer->expects($this->never())->method('renderTag');
+
+        $request = $this->createStub(Http::class);
+        $request->method('getFullActionName')->willReturn('page_cache_block_esi');
+        $request->method('getPathInfo')->willReturn('/page_cache/block/esi/');
+
+        $styleTag = new StyleTag($this->secureRenderer, $this->policy(false), $request);
+
+        $this->assertSame(
+            '<template data-mage-obsidian-style=".nav-item{display:flex}"></template>',
+            $styleTag->rules(['.nav-item' => 'display:flex'])
+        );
+    }
+
+    public function testSupportsScopedWithEsiContextAndRestoresNormalModeAfterwards(): void
+    {
+        $this->secureRenderer->expects($this->once())
+            ->method('renderTag')
+            ->with('style', [], '.outside{color:blue}', false)
+            ->willReturn('<style>.outside{color:blue}</style>');
+
+        $inside = $this->styleTag->withEsiContext(
+            fn (): string => $this->styleTag->inline('.inside{color:green}')
+        );
+        $outside = $this->styleTag->inline('.outside{color:blue}');
+
+        $this->assertSame('<template data-mage-obsidian-style=".inside{color:green}"></template>', $inside);
+        $this->assertSame('<style>.outside{color:blue}</style>', $outside);
     }
 
     private function policy(bool $allowsInline): InlineStylePolicy

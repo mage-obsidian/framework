@@ -84,6 +84,28 @@ class MageObsidianExtension extends AbstractExtension
         return $block;
     }
 
+    private function isEsiContext(array $context): bool
+    {
+        if (!empty($context['esi'])) {
+            return true;
+        }
+
+        $block = $context['block'] ?? null;
+        if (!is_object($block)) {
+            return false;
+        }
+
+        if (method_exists($block, 'getTtl')) {
+            $ttl = $block->getTtl();
+        } elseif (method_exists($block, 'getData')) {
+            $ttl = $block->getData('ttl');
+        } else {
+            return false;
+        }
+
+        return $ttl !== null && $ttl !== false && $ttl !== '' && (int)$ttl > 0;
+    }
+
     /**
      * @inheritDoc
      */
@@ -152,13 +174,17 @@ class MageObsidianExtension extends AbstractExtension
             ),
             new TwigFunction(
                 'style_rules',
-                fn(array $rules, array $attributes = []): string => $this->styleTag->rules($rules, $attributes),
-                ['is_safe' => ['html']]
+                fn(array $context, array $rules, array $attributes = []): string => $this->isEsiContext($context)
+                    ? $this->styleTag->rules($rules, $attributes, true)
+                    : $this->styleTag->rules($rules, $attributes),
+                $safeHtml
             ),
             new TwigFunction(
                 'inline_style',
-                fn(string $css, array $attributes = []): string => $this->styleTag->inline($css, $attributes),
-                ['is_safe' => ['html']]
+                fn(array $context, string $css, array $attributes = []): string => $this->isEsiContext($context)
+                    ? $this->styleTag->inline($css, $attributes, true)
+                    : $this->styleTag->inline($css, $attributes),
+                $safeHtml
             ),
             new TwigFunction(
                 'inline_view_file',

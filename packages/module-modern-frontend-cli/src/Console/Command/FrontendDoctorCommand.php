@@ -21,6 +21,7 @@ use Magento\Store\Model\ScopeInterface;
 use Magento\Store\Model\StoreManagerInterface;
 use MageObsidian\ModernFrontend\Api\Data\ConfigInterface;
 use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
+use MageObsidian\ModernFrontend\Api\EdgeCacheCapabilitiesInterface;
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 use MageObsidian\ModernFrontend\Service\Cms\DeltaStylesheet;
 use MageObsidian\ModernFrontend\Service\Cms\TailwindCli;
@@ -59,12 +60,7 @@ class FrontendDoctorCommand extends Command
 
     private const VITE_INSTALLED_ENGINE_PATH = 'vite/node_modules/mage-obsidian/package.json';
 
-    private const XML_PATH_CACHING_APPLICATION = 'system/full_page_cache/caching_application';
-
     private const XML_PATH_CURRENCY_ALLOW = 'currency/options/allow';
-
-    /** Value of Magento\PageCache\Model\Config::VARNISH, inlined to avoid the module dependency. */
-    private const CACHING_APPLICATION_VARNISH = 2;
 
     public function __construct(
         private readonly State $state,
@@ -80,7 +76,8 @@ class FrontendDoctorCommand extends Command
         private readonly TailwindCli $tailwind,
         private readonly DeltaStylesheet $cmsDelta,
         private readonly ModuleListInterface $moduleList,
-        private readonly AdobeCommerceInventory $adobeCommerce
+        private readonly AdobeCommerceInventory $adobeCommerce,
+        private readonly ?EdgeCacheCapabilitiesInterface $edgeCacheCapabilities = null
     ) {
         parent::__construct();
     }
@@ -116,7 +113,7 @@ class FrontendDoctorCommand extends Command
             $this->diagnostics->evaluateDevServer($hmrEnabled, $devProbe),
             $this->diagnostics->evaluateEnv($this->findMissingEnvVars($env)),
             $this->diagnostics->evaluatePageCacheVary(
-                $this->isVarnishEnabled(),
+                $this->edgeHandlesVary(),
                 $this->diagnostics->resolvePageCacheIdentifier(
                     $this->diConfigLoader->load(Area::AREA_FRONTEND)
                 ),
@@ -178,10 +175,9 @@ class FrontendDoctorCommand extends Command
         return $this->prober->probe(sprintf('http://%s:%s/@vite/client', $host, $port));
     }
 
-    private function isVarnishEnabled(): bool
+    private function edgeHandlesVary(): bool
     {
-        return (int)$this->scopeConfig->getValue(self::XML_PATH_CACHING_APPLICATION)
-            === self::CACHING_APPLICATION_VARNISH;
+        return $this->edgeCacheCapabilities !== null && $this->edgeCacheCapabilities->handlesVaryAtEdge();
     }
 
     /**

@@ -280,8 +280,8 @@
                 type="MageObsidian\ModernFrontend\Plugin\Csp\ScopeBlockCachePolicies"/>
     </type>
     <type name="Magento\Csp\Model\Collector\DynamicCollector">
-        <plugin name="mageObsidian_enforceCspHashBudget"
-                type="MageObsidian\ModernFrontend\Plugin\Csp\EnforceCspHashBudget"
+        <plugin name="mageObsidian_admitDynamicCspPolicy"
+                type="MageObsidian\ModernFrontend\Plugin\Csp\AdmitDynamicCspPolicy"
                 sortOrder="10"/>
         <plugin name="mageObsidian_recordBlockPolicies"
                 type="MageObsidian\ModernFrontend\Plugin\Csp\RecordBlockPolicies"

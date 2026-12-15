@@ -45,7 +45,7 @@ export function componentKey(source: string): string | null {
         const name = source
             .slice(at + segment.length)
             .split(/[?#]/)[0]
-            .replace(/\.js$/, "");
+            .replace(/(?:\.min)?\.js$/, "");
         if (name === "" || name.includes("..")) {
             return null;
         }
@@ -103,10 +103,25 @@ interface HydrateDeps {
     onMounted?(element: IslandElement, snapshot: unknown): void;
     announce?(phase: MutationPhase, detail: IslandAnnouncement): void;
     now?(): number;
+    dev?: boolean;
 }
 
 interface DiscoverDeps extends HydrateDeps {
     observe(element: IslandElement, onVisible: () => void): void;
+}
+
+function warnMountFailure(
+    deps: HydrateDeps,
+    source: string,
+    error: unknown,
+    element: IslandElement,
+): void {
+    if (!deps.dev) {
+        return;
+    }
+    const label = source ? (componentKey(source) ?? source) : "(missing data-component)";
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`[MageObsidian] Failed to mount island "${label}": ${reason}`, error, element);
 }
 
 /**
@@ -126,7 +141,9 @@ export async function hydrateIsland(
 
     const source = element.dataset.component;
     if (!source) {
-        throw new Error("Island marker is missing data-component.");
+        const missingError = new Error("Island marker is missing data-component.");
+        warnMountFailure(deps, "", missingError, element);
+        throw missingError;
     }
 
     const strategy = resolveStrategy(element.dataset.strategy);
@@ -137,12 +154,14 @@ export async function hydrateIsland(
     const name = componentKey(source);
     const load = name === null ? undefined : deps.resolveComponent(name);
     if (!load) {
+        const unknownError = new UnknownIslandComponent(source);
         deps.announce?.(MutationPhase.Failed, {
             component: source,
             strategy,
             element,
-            error: new UnknownIslandComponent(source),
+            error: unknownError,
         });
+        warnMountFailure(deps, source, unknownError, element);
         return undefined;
     }
 
@@ -173,6 +192,7 @@ export async function hydrateIsland(
         deps.onMounted?.(element, snapshot);
     } catch (error) {
         deps.announce?.(MutationPhase.Failed, { component: source, strategy, element, error });
+        warnMountFailure(deps, source, error, element);
         throw error;
     }
 
@@ -185,18 +205,22 @@ export async function hydrateIsland(
     return app;
 }
 
-/**
- * Hydrate every marker. `eager` markers mount now; the rest mount when the
- * injected observer reports them visible.
- */
 export function hydrateAll(elements: Iterable<IslandElement>, deps: DiscoverDeps): void {
+    const mountSafely = (element: IslandElement): void => {
+        void hydrateIsland(element, deps).catch(() => undefined);
+    };
+
     for (const element of elements) {
         if (resolveStrategy(element.dataset.strategy) === IslandStrategy.Eager) {
-            void hydrateIsland(element, deps);
+            mountSafely(element);
         } else {
-            deps.observe(element, () => {
-                void hydrateIsland(element, deps);
-            });
+            try {
+                deps.observe(element, () => {
+                    mountSafely(element);
+                });
+            } catch (error) {
+                warnMountFailure(deps, element.dataset.component ?? "", error, element);
+            }
         }
     }
 }

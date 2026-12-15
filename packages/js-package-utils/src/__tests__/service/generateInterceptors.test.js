@@ -3,10 +3,13 @@
 // SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
 import { vi } from "vitest";
+import fs from "node:fs";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "../../../../..");
+const SCRATCH_DIR = path.join(REPO_ROOT, ".claude-tmp");
 const fixturesDir = path.resolve(__dirname, "../fixtures/interceptors");
 const fixture = (name) => path.join(fixturesDir, name);
 
@@ -193,5 +196,84 @@ describe("generateInterceptors", () => {
         service.invalidateTheme(THEME);
 
         expect((await service.generateInterceptors(THEME))[TARGET]).toBeDefined();
+    });
+
+    test("supports multi-declarator exports including TypeScript type annotations", async () => {
+        fs.mkdirSync(SCRATCH_DIR, { recursive: true });
+        const dir = fs.mkdtempSync(path.join(SCRATCH_DIR, "interceptors-multi-"));
+        try {
+            const targetPath = path.join(dir, "multiTarget.ts");
+            const pluginPath = path.join(dir, "multiPlugin.ts");
+            fs.writeFileSync(
+                targetPath,
+                [
+                    "export const a: (x: number) => number = (x) => x + 1, b = (y: number) => y * 2;",
+                    "export let first = () => 'one', second: () => string = () => 'two';",
+                ].join("\n"),
+            );
+            fs.writeFileSync(
+                pluginPath,
+                [
+                    "export const beforeA = (x: number) => [x];",
+                    "export const afterB = (_res: number) => 42;",
+                    "export const afterSecond = (res: string) => `${res}!`;",
+                ].join("\n"),
+            );
+
+            givenTarget(targetPath, pluginPath);
+            const { source } = (await service.generateInterceptors(THEME))[TARGET];
+
+            expect(source).toContain("export const a = proxy.a;");
+            expect(source).toContain("export const b = proxy.b;");
+            expect(source).toContain("export const second = proxy.second;");
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test("wraps runtime values and excludes type-only specifiers in mixed export { calc, type Foo }", async () => {
+        fs.mkdirSync(SCRATCH_DIR, { recursive: true });
+        const dir = fs.mkdtempSync(path.join(SCRATCH_DIR, "interceptors-mixed-type-"));
+        try {
+            const targetPath = path.join(dir, "mixedTarget.ts");
+            const validPluginPath = path.join(dir, "validPlugin.ts");
+            const invalidPluginPath = path.join(dir, "invalidPlugin.ts");
+
+            fs.writeFileSync(
+                targetPath,
+                [
+                    "type Foo = { total: number };",
+                    "type Bar = string;",
+                    "const calc = (n: number): number => n * 2;",
+                    "const run = () => true;",
+                    "export { calc, type Foo, type Bar as RenamedBar, run as execute };",
+                ].join("\n"),
+            );
+            fs.writeFileSync(
+                validPluginPath,
+                [
+                    "export const afterCalc = (res: number) => res + 1;",
+                    "export const beforeExecute = () => [];",
+                ].join("\n"),
+            );
+            fs.writeFileSync(invalidPluginPath, "export const afterFoo = (x: unknown) => x;\n");
+
+            givenTarget(targetPath, validPluginPath);
+            const { source } = (await service.generateInterceptors(THEME))[TARGET];
+
+            expect(source).toContain("export const calc = proxy.calc;");
+            expect(source).toContain("export const execute = proxy.execute;");
+            expect(source).not.toContain("proxy.Foo");
+            expect(source).not.toContain("proxy.type");
+            expect(source).not.toContain("proxy.RenamedBar");
+
+            service.invalidateTheme(THEME);
+            givenTarget(targetPath, invalidPluginPath);
+            await expect(service.generateInterceptors(THEME)).rejects.toThrow(
+                /does not export "foo"/,
+            );
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

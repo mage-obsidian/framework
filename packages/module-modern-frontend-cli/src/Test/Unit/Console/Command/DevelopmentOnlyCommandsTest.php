@@ -10,19 +10,34 @@ declare(strict_types=1);
 namespace MageObsidian\ModernFrontendCli\Test\Unit\Console\Command;
 
 use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
+use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 use MageObsidian\ModernFrontend\Service\ConfigManager;
+use MageObsidian\ModernFrontend\Service\Dev\DevServerProcess;
+use MageObsidian\ModernFrontend\Service\Dev\DevWorkflow;
+use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
 use MageObsidian\ModernFrontend\Service\I18n\CsvDictionary;
 use MageObsidian\ModernFrontend\Service\I18n\TwigPhraseExtractor;
 use MageObsidian\ModernFrontend\Service\I18n\VuePhraseExtractor;
+use MageObsidian\ModernFrontendCli\Console\Command\CriticalCssCommand;
+use MageObsidian\ModernFrontendCli\Console\Command\FrontendDevCommand;
+use MageObsidian\ModernFrontendCli\Console\Command\FrontendHmrCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\GenerateComponentCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\GenerateModuleCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\GenerateThemeCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\I18nCollectCommand;
 use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
 use MageObsidian\ModernFrontendCli\Service\ScaffoldGenerator;
+use Magento\Deploy\Model\ModeFactory;
+use Magento\Framework\App\Cache\TypeListInterface;
+use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
 use Magento\Framework\Filesystem\DriverInterface;
+use Magento\Framework\HTTP\Client\Curl;
+use Magento\Framework\View\Asset\Repository as AssetRepository;
+use Magento\Store\Model\App\Emulation;
+use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -254,5 +269,115 @@ final class DevelopmentOnlyCommandsTest extends TestCase
 
         $this->assertSame(Command::SUCCESS, $tester->execute([]));
         $this->assertStringNotContainsString('outside production mode', $tester->getDisplay());
+    }
+
+    private function devWorkflow(?WriterInterface $writer = null): DevWorkflow
+    {
+        return new DevWorkflow(
+            $writer ?? $this->createStub(WriterInterface::class),
+            $this->createStub(TypeListInterface::class),
+            $this->createStub(DevServerProcess::class),
+            $this->createStub(HttpProberInterface::class),
+            $this->createStub(ConfigProvider::class)
+        );
+    }
+
+    public function testFrontendDevRefusesInProductionWithoutSwitchingDeployMode(): void
+    {
+        $state = $this->state(State::MODE_PRODUCTION);
+        $modeFactory = $this->createMock(ModeFactory::class);
+        $modeFactory->expects($this->never())->method('create');
+        $driver = $this->createMock(DriverInterface::class);
+        $driver->expects($this->never())->method('filePutContents');
+        $writer = $this->createMock(WriterInterface::class);
+        $writer->expects($this->never())->method('save');
+
+        $command = new FrontendDevCommand(
+            $this->createStub(ConfigProvider::class),
+            $this->createStub(DirectoryList::class),
+            $driver,
+            $this->createStub(DevServerProcess::class),
+            $this->createStub(HttpProberInterface::class),
+            $this->devWorkflow($writer),
+            $this->createStub(ConfigManagerInterface::class),
+            $state,
+            $modeFactory,
+            new DevelopmentOnly($state)
+        );
+        $tester = new CommandTester($command);
+
+        $this->assertSame(Command::FAILURE, $tester->execute(['--up' => true, '--theme' => 'Acme/aurora']));
+        $this->assertStringContainsString('outside production mode', $tester->getDisplay());
+    }
+
+    public function testFrontendDevShowWorksOutsideProductionMode(): void
+    {
+        $state = $this->state(State::MODE_DEVELOPER);
+        $configProvider = $this->createStub(ConfigProvider::class);
+        $configProvider->method('getViteEnvVars')->willReturn(['VITE_SERVER_HOST' => '127.0.0.1']);
+
+        $command = new FrontendDevCommand(
+            $configProvider,
+            $this->createStub(DirectoryList::class),
+            $this->createStub(DriverInterface::class),
+            $this->createStub(DevServerProcess::class),
+            $this->createStub(HttpProberInterface::class),
+            $this->devWorkflow(),
+            $this->createStub(ConfigManagerInterface::class),
+            $state,
+            $this->createStub(ModeFactory::class),
+            new DevelopmentOnly($state)
+        );
+        $tester = new CommandTester($command);
+
+        $this->assertSame(Command::SUCCESS, $tester->execute(['--show' => true]));
+        $this->assertStringContainsString('VITE_SERVER_HOST', $tester->getDisplay());
+    }
+
+    public function testCriticalCssRefusesInProductionWithoutEmulatingOrWriting(): void
+    {
+        $state = $this->createMock(State::class);
+        $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
+        $state->expects($this->never())->method('emulateAreaCode');
+        $driver = $this->createMock(DriverInterface::class);
+        $driver->expects($this->never())->method('filePutContents');
+        $httpClient = $this->createMock(Curl::class);
+        $httpClient->expects($this->never())->method('get');
+
+        $command = new CriticalCssCommand(
+            $state,
+            $this->createStub(Emulation::class),
+            $this->createStub(StoreManagerInterface::class),
+            $this->createStub(AssetRepository::class),
+            $this->createStub(ConfigProvider::class),
+            $httpClient,
+            $driver,
+            $this->createStub(DirectoryList::class),
+            new DevelopmentOnly($state)
+        );
+        $tester = new CommandTester($command);
+
+        $this->assertSame(Command::FAILURE, $tester->execute([]));
+        $this->assertStringContainsString('outside production mode', $tester->getDisplay());
+    }
+
+    public function testFrontendHmrEnableRefusesInProductionWhileDisableSucceeds(): void
+    {
+        $state = $this->state(State::MODE_PRODUCTION);
+        $writer = $this->createMock(WriterInterface::class);
+        $writer->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, false);
+
+        $command = new FrontendHmrCommand(
+            $state,
+            $this->createStub(ScopeConfigInterface::class),
+            $writer,
+            new DevelopmentOnly($state)
+        );
+        $tester = new CommandTester($command);
+
+        $this->assertSame(Command::FAILURE, $tester->execute(['--enable' => true]));
+        $this->assertStringContainsString('outside production mode', $tester->getDisplay());
+
+        $this->assertSame(Command::SUCCESS, $tester->execute(['--disable' => true]));
     }
 }

@@ -24,6 +24,8 @@ class DevDiagnostics
 
     public const JS_ENGINE_PACKAGE = 'mage-obsidian';
 
+    public const OXIDE_PACKAGE = '@tailwindcss/oxide';
+
     public const JS_ENGINE_HINT = 'Composer never touches the npm side. Install it: cd vite && pnpm install';
 
     /**
@@ -183,8 +185,12 @@ class DevDiagnostics
      * an author writes after the build, which fails invisibly: the class is in
      * the markup and no rule ever arrives.
      */
-    public function evaluateTailwindBinary(bool $available, string $path, string $version): CheckResult
-    {
+    public function evaluateTailwindBinary(
+        bool $available,
+        string $path,
+        string $version,
+        ?string $oxideVersion = null
+    ): CheckResult {
         if (!$available) {
             return CheckResult::warn(
                 'Tailwind CLI',
@@ -194,9 +200,31 @@ class DevDiagnostics
             );
         }
 
+        $normalizedBinary = ltrim(trim($version), 'vV');
+        $normalizedOxide = $oxideVersion !== null ? ltrim(trim($oxideVersion), 'vV') : '';
+
+        if ($normalizedBinary !== '' && $normalizedOxide !== '' && $normalizedBinary !== $normalizedOxide) {
+            return CheckResult::warn(
+                'Tailwind CLI',
+                sprintf(
+                    'Version mismatch at %s: Tailwind CLI is v%s while %s is v%s.',
+                    $path,
+                    $normalizedBinary,
+                    self::OXIDE_PACKAGE,
+                    $normalizedOxide
+                ),
+                sprintf(
+                    'Install the standalone Tailwind CLI v%s inside the Magento root so CMS delta CSS matches %s v%s.',
+                    $normalizedOxide,
+                    self::OXIDE_PACKAGE,
+                    $normalizedOxide
+                )
+            );
+        }
+
         return CheckResult::ok(
             'Tailwind CLI',
-            sprintf('%s%s.', $path, $version !== '' ? ' (v' . $version . ')' : '')
+            sprintf('%s%s.', $path, $normalizedBinary !== '' ? ' (v' . $normalizedBinary . ')' : '')
         );
     }
 
@@ -513,6 +541,13 @@ class DevDiagnostics
     }
 
     public function extractJsEngineVersion(?string $manifestJson): ?string
+    {
+        $version = $this->decodeManifest($manifestJson)['version'] ?? null;
+
+        return is_string($version) && $version !== '' ? $version : null;
+    }
+
+    public function extractOxideVersion(?string $manifestJson): ?string
     {
         $version = $this->decodeManifest($manifestJson)['version'] ?? null;
 

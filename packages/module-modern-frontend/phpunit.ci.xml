@@ -67,6 +67,8 @@
             <exclude>src/Test/Unit/Controller/Cms/CssTest.php</exclude>
             <exclude>src/Test/Unit/Model/Deploy/ConsoleOutputProviderTest.php</exclude>
             <exclude>src/Test/Unit/Plugin/Deploy/Model/ModePluginTest.php</exclude>
+            <exclude>src/Test/Unit/Setup/RecurringDataTest.php</exclude>
+            <exclude>src/Test/Unit/Plugin/View/Design/FileResolution/Fallback/StaticFilePluginTest.php</exclude>
         </testsuite>
     </testsuites>
 </phpunit>

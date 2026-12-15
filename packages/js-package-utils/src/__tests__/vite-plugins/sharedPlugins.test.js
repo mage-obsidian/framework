@@ -2,10 +2,13 @@
 //
 // SPDX-FileCopyrightText: 2024 Jeanmarcos Juarez
 // SPDX-License-Identifier: MIT
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { vi } from "vitest";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../..");
+const SCRATCH_DIR = path.join(REPO_ROOT, ".claude-tmp");
 
 // Mock only the direct leaf dependencies so the heavy precompile graph never
 // loads; the real inherit resolvers are kept so we assert their actual names
@@ -78,7 +81,8 @@ describe("sharedPlugins", () => {
         let realNodeModules;
 
         beforeEach(() => {
-            magentoRoot = realpathSync(mkdtempSync(path.join(tmpdir(), "fs-allow-")));
+            mkdirSync(SCRATCH_DIR, { recursive: true });
+            magentoRoot = realpathSync(mkdtempSync(path.join(SCRATCH_DIR, "fs-allow-")));
             harnessDir = path.join(magentoRoot, "vite");
             realNodeModules = path.join(magentoRoot, "shared-node-modules");
             mkdirSync(harnessDir);
@@ -118,33 +122,56 @@ describe("sharedPlugins", () => {
             );
         };
 
-        test("getFsAllowList lists module and theme sources, the harness, node_modules and generated output, never the Magento root", async () => {
-            const themeSrc = path.join(magentoRoot, "app/design/frontend/Vendor/theme");
-            mockContract(
-                [["Vendor_Module", { src: "/outside/repo/module/src" }]],
-                [["Vendor/theme", { src: themeSrc }]],
-            );
+        test("getFsAllowList confines modules to realpath-resolved view/frontend/web and never exposes module root or Magento root", async () => {
+            const outsideRepo = realpathSync(mkdtempSync(path.join(SCRATCH_DIR, "fs-outside-")));
+            try {
+                const realModRoot = path.join(outsideRepo, "module-src");
+                const realModWeb = path.join(realModRoot, "view/frontend/web");
+                mkdirSync(realModWeb, { recursive: true });
+                mkdirSync(path.join(realModRoot, "etc"), { recursive: true });
 
-            const { allow } = await loadFsLists();
+                const symlinkModRoot = path.join(magentoRoot, "app/code/Vendor/Module");
+                mkdirSync(path.dirname(symlinkModRoot), { recursive: true });
+                symlinkSync(realModRoot, symlinkModRoot);
 
-            expect(allow).toEqual([
-                "/outside/repo/module/src",
-                themeSrc,
-                harnessDir,
-                path.join(harnessDir, "node_modules"),
-                realNodeModules,
-                path.resolve(".precompiled"),
-                path.join(themeSrc, "web/generated"),
-            ]);
-            expect(allow).not.toContain(magentoRoot);
+                const themeSrc = path.join(magentoRoot, "app/design/frontend/Vendor/theme");
+                const themeGenerated = path.join(themeSrc, "web/generated");
+                const precompiledDir = path.join(harnessDir, ".precompiled");
+                mkdirSync(themeGenerated, { recursive: true });
+                mkdirSync(precompiledDir, { recursive: true });
+
+                mockContract(
+                    [["Vendor_Module", { src: symlinkModRoot }]],
+                    [["Vendor/theme", { src: themeSrc }]],
+                );
+
+                const { allow } = await loadFsLists();
+
+                expect(allow).toContain(realpathSync(realModWeb));
+                expect(allow).not.toContain(realModRoot);
+                expect(allow).not.toContain(symlinkModRoot);
+                expect(allow).toContain(realpathSync(themeSrc));
+                expect(allow).toContain(realpathSync(harnessDir));
+                expect(allow).toContain(realpathSync(realNodeModules));
+                expect(allow).toContain(realpathSync(precompiledDir));
+                expect(allow).toContain(realpathSync(themeGenerated));
+                expect(allow).not.toContain(magentoRoot);
+            } finally {
+                rmSync(outsideRepo, { recursive: true, force: true });
+            }
         });
 
-        test("getFsAllowList drops entries without a src and any src that would expose the Magento root", async () => {
+        test("getFsAllowList drops entries without a src and any src or symlink that would expose the Magento root", async () => {
+            const evilMod = path.join(magentoRoot, "app/code/Vendor/Evil");
+            mkdirSync(path.join(evilMod, "view/frontend"), { recursive: true });
+            symlinkSync(magentoRoot, path.join(evilMod, "view/frontend/web"));
+
             mockContract(
                 [
                     ["A", { src: magentoRoot }],
                     ["B", {}],
                     ["C", { src: path.dirname(magentoRoot) }],
+                    ["Evil", { src: evilMod }],
                 ],
                 [],
             );
@@ -153,12 +180,7 @@ describe("sharedPlugins", () => {
 
             expect(allow).not.toContain(magentoRoot);
             expect(allow).not.toContain(path.dirname(magentoRoot));
-            expect(allow).toEqual([
-                harnessDir,
-                path.join(harnessDir, "node_modules"),
-                realNodeModules,
-                path.resolve(".precompiled"),
-            ]);
+            expect(allow).toEqual([realpathSync(harnessDir), realpathSync(realNodeModules)]);
         });
 
         test("the dev server refuses Magento files outside the contract sources", async () => {
@@ -173,8 +195,11 @@ describe("sharedPlugins", () => {
             ).toBe(false);
         });
 
-        test("the dev server serves contract sources, the harness and node_modules", async () => {
+        test("the dev server serves module view/frontend/web, the harness and node_modules while blocking module PHP and etc XML", async () => {
             const moduleSrc = path.join(magentoRoot, "app/code/Vendor/Module");
+            mkdirSync(path.join(moduleSrc, "view/frontend/web/js"), { recursive: true });
+            mkdirSync(path.join(moduleSrc, "etc"), { recursive: true });
+            mkdirSync(path.join(moduleSrc, "Model"), { recursive: true });
             mockContract([["Vendor_Module", { src: moduleSrc }]], []);
             const { isFileLoadingAllowed } = await import("vite");
             const config = await resolveServer(await loadFsLists());
@@ -182,6 +207,8 @@ describe("sharedPlugins", () => {
             expect(isFileLoadingAllowed(config, `${moduleSrc}/view/frontend/web/js/app.js`)).toBe(
                 true,
             );
+            expect(isFileLoadingAllowed(config, `${moduleSrc}/etc/module.xml`)).toBe(false);
+            expect(isFileLoadingAllowed(config, `${moduleSrc}/Model/Secret.php`)).toBe(false);
             expect(
                 isFileLoadingAllowed(config, `${harnessDir}/.precompiled/theme/precompiled.js`),
             ).toBe(true);
@@ -262,6 +289,16 @@ describe("sharedPlugins", () => {
             const { getThemeCacheDir } = await import("../../vite/sharedPlugins.ts");
 
             expect(() => getThemeCacheDir(" ", "/srv/shop/vite")).toThrow(/theme name is required/);
+        });
+
+        test("vite.config.js passes import.meta.dirname to getThemeCacheDir", () => {
+            const viteConfigPath = path.join(
+                REPO_ROOT,
+                "packages/component-modern-frontend/vite/vite.config.js",
+            );
+            const content = readFileSync(viteConfigPath, "utf8");
+
+            expect(content).toContain("getThemeCacheDir(CURRENT_THEME, import.meta.dirname)");
         });
     });
 });

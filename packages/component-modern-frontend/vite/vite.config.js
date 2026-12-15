@@ -72,7 +72,7 @@ export default defineConfig(async () => {
     return {
         root: './',
         base: './',
-        cacheDir: getThemeCacheDir(CURRENT_THEME),
+        cacheDir: getThemeCacheDir(CURRENT_THEME, import.meta.dirname),
         // `vite build` always runs with mode=production, so import.meta.env.DEV is
         // false even for a developer-mode storefront. Development-only guards read
         // this instead, off the same signal that picks Vue's dev build.

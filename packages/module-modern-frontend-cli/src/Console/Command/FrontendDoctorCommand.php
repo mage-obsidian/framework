@@ -14,6 +14,7 @@ use Magento\Framework\App\Area;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
+use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Filesystem\DriverInterface;
 use Magento\Framework\Module\ModuleListInterface;
 use Magento\Framework\ObjectManager\ConfigLoaderInterface;
@@ -58,6 +59,12 @@ class FrontendDoctorCommand extends Command
     private const VITE_MANIFEST_PATH = 'vite/package.json';
 
     private const VITE_INSTALLED_ENGINE_PATH = 'vite/node_modules/mage-obsidian/package.json';
+
+    private const VITE_INSTALLED_OXIDE_PATH = 'vite/node_modules/@tailwindcss/oxide/package.json';
+
+    private const ROOT_INSTALLED_OXIDE_PATH = 'node_modules/@tailwindcss/oxide/package.json';
+
+    private const VITE_PNPM_STORE_PATH = 'vite/node_modules/.pnpm';
 
     private const XML_PATH_CACHING_APPLICATION = 'system/full_page_cache/caching_application';
 
@@ -122,11 +129,7 @@ class FrontendDoctorCommand extends Command
                 ),
                 $this->findVaryingDimensions()
             ),
-            $this->diagnostics->evaluateTailwindBinary(
-                $this->tailwind->isAvailable(),
-                $this->tailwind->getBinaryPath(),
-                $this->tailwind->getVersion()
-            ),
+            $this->evaluateTailwind(),
             $this->diagnostics->evaluateCmsDelta(
                 $cmsDeltaState['classes'],
                 $cmsDeltaState['unresolved']
@@ -206,6 +209,55 @@ class FrontendDoctorCommand extends Command
         }
 
         return [];
+    }
+
+    private function evaluateTailwind(): CheckResult
+    {
+        try {
+            $path = $this->tailwind->getBinaryPath();
+            $available = $this->tailwind->isAvailable();
+            $version = $available ? $this->tailwind->getVersion() : '';
+        } catch (LocalizedException $e) {
+            return CheckResult::error(
+                'Tailwind CLI',
+                $e->getMessage(),
+                'Configure mage_obsidian/cms/tailwind_bin to a binary inside the Magento root (default: bin/tailwindcss).'
+            );
+        }
+
+        return $this->diagnostics->evaluateTailwindBinary(
+            $available,
+            $path,
+            $version,
+            $this->diagnostics->extractOxideVersion($this->readOxideManifest())
+        );
+    }
+
+    private function readOxideManifest(): ?string
+    {
+        foreach ([self::VITE_INSTALLED_OXIDE_PATH, self::ROOT_INSTALLED_OXIDE_PATH] as $candidate) {
+            $content = $this->readRootFile($candidate);
+            if ($content !== null) {
+                return $content;
+            }
+        }
+
+        $pnpmDir = $this->directoryList->getRoot() . '/' . self::VITE_PNPM_STORE_PATH;
+        if (!$this->fileDriver->isExists($pnpmDir) || !$this->fileDriver->isDirectory($pnpmDir)) {
+            return null;
+        }
+
+        foreach ($this->fileDriver->readDirectory($pnpmDir) as $entry) {
+            if (!str_starts_with(basename($entry), '@tailwindcss+oxide@')) {
+                continue;
+            }
+            $manifest = $entry . '/node_modules/@tailwindcss/oxide/package.json';
+            if ($this->fileDriver->isExists($manifest)) {
+                return $this->fileDriver->fileGetContents($manifest);
+            }
+        }
+
+        return null;
     }
 
     private function readRootFile(string $relativePath): ?string

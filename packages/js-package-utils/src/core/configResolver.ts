@@ -12,7 +12,8 @@ import { validateContract } from "./contractValidator.ts";
 const REGENERATE_HINT =
     "Try running `bin/magento mage-obsidian:frontend:config --generate` to generate the configuration file.";
 
-export type ConfigErrorCode = "CONTRACT_READ_ERROR" | "CONTRACT_PARSE_ERROR" | "CONTRACT_INVALID";
+export type ConfigErrorCode =
+    "CONTRACT_READ_ERROR" | "CONTRACT_PARSE_ERROR" | "CONTRACT_INVALID" | "CONTRACT_SOURCE_MISSING";
 
 export class ConfigResolverError extends Error {
     readonly code: ConfigErrorCode;
@@ -83,6 +84,38 @@ function isFrontendContract(value: unknown): value is FrontendContract {
     return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function isExistingDirectory(candidate: unknown): candidate is string {
+    if (typeof candidate !== "string" || candidate.trim() === "") {
+        return false;
+    }
+    try {
+        return fs.statSync(candidate).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+function assertContractSourcesExist(config: FrontendContract): void {
+    const missing: string[] = [];
+    for (const [moduleName, definition] of Object.entries(config.modules ?? {})) {
+        if (!isExistingDirectory(definition?.src)) {
+            missing.push(`  - module "${moduleName}": ${String(definition?.src ?? "(empty)")}`);
+        }
+    }
+    for (const [themeCode, definition] of Object.entries(config.themes ?? {})) {
+        if (!isExistingDirectory(definition?.src)) {
+            missing.push(`  - theme "${themeCode}": ${String(definition?.src ?? "(empty)")}`);
+        }
+    }
+    if (missing.length > 0) {
+        throw new ConfigResolverError(
+            "CONTRACT_SOURCE_MISSING",
+            `[CONTRACT_SOURCE_MISSING] Missing source path(s) in MageObsidian frontend contract at ${DEPENDENCY_CONFIG_FILE_PATH}:`,
+            missing,
+        );
+    }
+}
+
 function loadContractEntry(): CachedContract {
     let stats: fs.Stats;
     try {
@@ -125,6 +158,7 @@ function loadContractEntry(): CachedContract {
     }
 
     const config = withAbsoluteSources(rawConfig, MAGENTO_ROOT);
+    assertContractSourcesExist(config);
 
     const hash = crypto
         .createHash("sha1")

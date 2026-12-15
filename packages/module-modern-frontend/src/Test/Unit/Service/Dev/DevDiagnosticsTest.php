@@ -523,4 +523,33 @@ class DevDiagnosticsTest extends TestCase
     {
         $this->assertSame(CheckResult::STATUS_OK, $this->diagnostics->evaluateCmsDelta(0, [])->status);
     }
+
+    public function testTailwindBinaryVersionMismatchAgainstOxideWarnsNamingBothVersions(): void
+    {
+        $result = $this->diagnostics->evaluateTailwindBinary(true, '/magento/bin/tailwindcss', '4.2.0', '4.3.1');
+
+        $this->assertSame(CheckResult::STATUS_WARN, $result->status);
+        $this->assertStringContainsString('4.2.0', $result->message);
+        $this->assertStringContainsString('4.3.1', $result->message);
+        $this->assertStringContainsString('@tailwindcss/oxide', $result->message);
+        $this->assertStringContainsString('4.3.1', $result->hint);
+    }
+
+    public function testTailwindBinaryMatchingOxideVersionIsOk(): void
+    {
+        $result = $this->diagnostics->evaluateTailwindBinary(true, '/magento/bin/tailwindcss', 'v4.3.1', '4.3.1');
+
+        $this->assertTrue($result->isOk());
+        $this->assertStringContainsString('v4.3.1', $result->message);
+    }
+
+    public function testExtractOxideVersionReadsManifestVersion(): void
+    {
+        $this->assertSame(
+            '4.3.1',
+            $this->diagnostics->extractOxideVersion('{"name":"@tailwindcss/oxide","version":"4.3.1"}')
+        );
+        $this->assertNull($this->diagnostics->extractOxideVersion(null));
+        $this->assertNull($this->diagnostics->extractOxideVersion('invalid'));
+    }
 }

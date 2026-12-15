@@ -337,6 +337,19 @@ describe("componentKey", () => {
         );
     });
 
+    it("normalizes minified .min.js component URLs to the same component key as .js", () => {
+        expect(
+            componentKey(
+                "https://shop.test/static/v1/frontend/A/b/en_US/generated/Vendor_Module/components/Card.min.js",
+            ),
+        ).toBe("Vendor_Module/components/Card");
+        expect(
+            componentKey(
+                "/static/version1/vite_generated/Vendor_Module/components/Card.min.js?v=2",
+            ),
+        ).toBe("Vendor_Module/components/Card");
+    });
+
     it("refuses a source that names no build output at all", () => {
         expect(componentKey("https://evil.example/payload.js")).toBeNull();
         expect(componentKey("data:text/javascript,alert(1)")).toBeNull();
@@ -471,5 +484,76 @@ describe("only what the build produced can mount", () => {
 
         expect(d.calls.mounted).toHaveLength(1);
         expect(d.calls.mounted[0].el).toBe(valid);
+    });
+
+    it("mounts an island whose URL ends with .min.js", async () => {
+        const minified = island({
+            component: "/static/generated/Vendor_Module/components/Card.min.js",
+        });
+        const d = deps({ resolveComponent: vi.fn(gate({ [KNOWN_KEY]: "Card" })) });
+
+        await hydrateIsland(minified, d);
+
+        expect(d.calls.mounted).toHaveLength(1);
+        expect(d.calls.created[0].component).toBe("Card");
+    });
+
+    it("emits console.warn in dev mode on unknown component, import error, and setup throw while mounting sibling islands", async () => {
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            const unknownEl = island({ component: url("UnknownComp"), strategy: "eager" });
+            const brokenImportEl = island({ component: url("BrokenImport"), strategy: "eager" });
+            const brokenMountEl = island({ component: url("BrokenMount"), strategy: "eager" });
+            const validEl = island({ component: KNOWN, strategy: "eager" });
+
+            const d = deps({
+                dev: true,
+                observe: vi.fn(),
+                resolveComponent: vi.fn((name) => {
+                    if (name === key("BrokenImport")) {
+                        return async () => {
+                            throw new Error("network 404");
+                        };
+                    }
+                    if (name === key("BrokenMount")) {
+                        return async () => ({ default: "throw-on-mount" });
+                    }
+                    if (name === KNOWN_KEY) {
+                        return async () => ({ default: "Card" });
+                    }
+                    return undefined;
+                }),
+                createApp: vi.fn((component, props) => {
+                    const app = {
+                        component,
+                        props,
+                        mount: (el) => {
+                            if (component === "throw-on-mount") {
+                                throw new Error("setup crashed");
+                            }
+                            d.calls.mounted.push({ app, el });
+                        },
+                    };
+                    return app;
+                }),
+            });
+
+            hydrateAll([unknownEl, brokenImportEl, brokenMountEl, validEl], d);
+            await new Promise((resolve) => setTimeout(resolve, 10));
+
+            expect(d.calls.mounted).toHaveLength(1);
+            expect(d.calls.mounted[0].el).toBe(validEl);
+            expect(warnSpy).toHaveBeenCalledTimes(3);
+            const messages = warnSpy.mock.calls.map((call) => String(call[0]));
+            expect(messages.some((m) => m.includes("UnknownComp"))).toBe(true);
+            expect(
+                messages.some((m) => m.includes("BrokenImport") && m.includes("network 404")),
+            ).toBe(true);
+            expect(
+                messages.some((m) => m.includes("BrokenMount") && m.includes("setup crashed")),
+            ).toBe(true);
+        } finally {
+            warnSpy.mockRestore();
+        }
     });
 });

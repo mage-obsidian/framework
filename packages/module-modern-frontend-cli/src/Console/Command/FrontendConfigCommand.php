@@ -79,7 +79,11 @@ class FrontendConfigCommand extends Command
         $themesOption = $input->getOption('themes');
 
         try {
-            $this->state->setAreaCode('global');
+            try {
+                $this->state->getAreaCode();
+            } catch (LocalizedException) {
+                $this->state->setAreaCode('global');
+            }
 
             if ($showOption) {
                 if (!$this->configManager->hasConfig()) {

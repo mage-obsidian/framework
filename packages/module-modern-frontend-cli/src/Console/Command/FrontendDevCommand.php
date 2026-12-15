@@ -24,6 +24,7 @@ use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
 use MageObsidian\ModernFrontend\Service\Dev\NginxSnippet;
 use MageObsidian\ModernFrontend\Service\Dev\ThemeSelector;
 use MageObsidian\ModernFrontend\Service\Dev\ViteEnvFile;
+use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
 use MageObsidian\ModernFrontendCli\Utils\CustomSymfonyStyle;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -71,7 +72,8 @@ class FrontendDevCommand extends Command
         private readonly DevWorkflow $devWorkflow,
         private readonly ConfigManagerInterface $configManager,
         private readonly State $appState,
-        private readonly ModeFactory $modeFactory
+        private readonly ModeFactory $modeFactory,
+        private readonly DevelopmentOnly $developmentOnly
     ) {
         parent::__construct();
     }
@@ -164,6 +166,10 @@ class FrontendDevCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
+        if ($this->developmentOnly->refuses($output)) {
+            return Command::FAILURE;
+        }
+
         $io = new CustomSymfonyStyle($input, $output);
 
         if ($input->getOption(self::OPTION_UP)) {
@@ -222,6 +228,10 @@ class FrontendDevCommand extends Command
         $theme = $this->resolveTheme($input, $output, (string)$input->getOption(self::OPTION_THEME));
         if ($theme === null) {
             $io->error('A theme is required. Pass --theme=<Vendor/theme> or run on a terminal to pick one.');
+            return Command::FAILURE;
+        }
+
+        if ($this->appState->getMode() === State::MODE_PRODUCTION) {
             return Command::FAILURE;
         }
 

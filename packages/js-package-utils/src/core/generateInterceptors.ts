@@ -139,6 +139,463 @@ function fail(message: string): never {
     throw new Error(`[mage-obsidian:interceptors] ${message}`);
 }
 
+function maskStringsAndComments(source: string): string {
+    const chars = Array.from(source);
+    const len = chars.length;
+    let i = 0;
+
+    const blankRange = (start: number, end: number): void => {
+        for (let k = start; k < end; k += 1) {
+            if (chars[k] !== "\n" && chars[k] !== "\r") {
+                chars[k] = " ";
+            }
+        }
+    };
+
+    const scanTemplate = (): void => {
+        const start = i;
+        i += 1;
+        while (i < len) {
+            if (chars[i] === "\\") {
+                blankRange(start, Math.min(len, i + 2));
+                i += 2;
+                continue;
+            }
+            if (chars[i] === "`") {
+                blankRange(start, i + 1);
+                i += 1;
+                return;
+            }
+            if (chars[i] === "$" && chars[i + 1] === "{") {
+                blankRange(start, i + 2);
+                i += 2;
+                let exprDepth = 1;
+                while (i < len && exprDepth > 0) {
+                    if (chars[i] === "'" || chars[i] === '"') {
+                        scanQuoted(chars[i]);
+                        continue;
+                    }
+                    if (chars[i] === "`") {
+                        scanTemplate();
+                        continue;
+                    }
+                    if (chars[i] === "/" && chars[i + 1] === "/") {
+                        scanLineComment();
+                        continue;
+                    }
+                    if (chars[i] === "/" && chars[i + 1] === "*") {
+                        scanBlockComment();
+                        continue;
+                    }
+                    if (chars[i] === "{") {
+                        exprDepth += 1;
+                    } else if (chars[i] === "}") {
+                        exprDepth -= 1;
+                        if (exprDepth === 0) {
+                            chars[i] = " ";
+                            i += 1;
+                            break;
+                        }
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            chars[i] = chars[i] === "\n" || chars[i] === "\r" ? chars[i] : " ";
+            i += 1;
+        }
+    };
+
+    const scanQuoted = (quote: string): void => {
+        const start = i;
+        i += 1;
+        while (i < len) {
+            if (chars[i] === "\\") {
+                i += 2;
+                continue;
+            }
+            if (chars[i] === quote) {
+                i += 1;
+                break;
+            }
+            i += 1;
+        }
+        blankRange(start, i);
+    };
+
+    const scanLineComment = (): void => {
+        const start = i;
+        i += 2;
+        while (i < len && chars[i] !== "\n") {
+            i += 1;
+        }
+        blankRange(start, i);
+    };
+
+    const scanBlockComment = (): void => {
+        const start = i;
+        i += 2;
+        while (i < len && !(chars[i] === "*" && chars[i + 1] === "/")) {
+            i += 1;
+        }
+        if (i < len) {
+            i += 2;
+        }
+        blankRange(start, i);
+    };
+
+    while (i < len) {
+        const ch = chars[i];
+        if (ch === "'" || ch === '"') {
+            scanQuoted(ch);
+        } else if (ch === "`") {
+            scanTemplate();
+        } else if (ch === "/" && chars[i + 1] === "/") {
+            scanLineComment();
+        } else if (ch === "/" && chars[i + 1] === "*") {
+            scanBlockComment();
+        } else {
+            i += 1;
+        }
+    }
+
+    return chars.join("");
+}
+
+const STATEMENT_STARTERS = new Set([
+    "export",
+    "import",
+    "const",
+    "let",
+    "var",
+    "function",
+    "class",
+    "interface",
+    "type",
+    "enum",
+    "async",
+    "default",
+]);
+
+function extractPatternIdentifiers(pattern: string, target: Set<string>): void {
+    let idx = 0;
+    const len = pattern.length;
+
+    const skipWs = (): void => {
+        while (idx < len && /\s/.test(pattern[idx])) idx += 1;
+    };
+
+    const skipDefaultInitializer = (): void => {
+        let depth = 0;
+        while (idx < len) {
+            const c = pattern[idx];
+            if (c === "(" || c === "[" || c === "{") depth += 1;
+            else if (c === ")" || c === "]" || c === "}") {
+                if (depth === 0) return;
+                depth -= 1;
+            } else if (c === "," && depth === 0) {
+                return;
+            }
+            idx += 1;
+        }
+    };
+
+    const parseBinding = (): void => {
+        skipWs();
+        if (idx >= len) return;
+        if (pattern.startsWith("...", idx)) {
+            idx += 3;
+            skipWs();
+        }
+        const ch = pattern[idx];
+        if (ch === "{") {
+            idx += 1;
+            while (idx < len) {
+                skipWs();
+                if (pattern[idx] === "}") {
+                    idx += 1;
+                    break;
+                }
+                if (pattern.startsWith("...", idx)) {
+                    idx += 3;
+                    parseBinding();
+                } else {
+                    const keyMatch = /^[A-Za-z_$][\w$]*/.exec(pattern.slice(idx));
+                    if (!keyMatch) {
+                        idx += 1;
+                        continue;
+                    }
+                    idx += keyMatch[0].length;
+                    skipWs();
+                    if (pattern[idx] === ":") {
+                        idx += 1;
+                        parseBinding();
+                    } else {
+                        target.add(keyMatch[0]);
+                    }
+                }
+                skipWs();
+                if (pattern[idx] === "=") {
+                    idx += 1;
+                    skipDefaultInitializer();
+                }
+                skipWs();
+                if (pattern[idx] === ",") idx += 1;
+            }
+        } else if (ch === "[") {
+            idx += 1;
+            while (idx < len) {
+                skipWs();
+                if (pattern[idx] === "]") {
+                    idx += 1;
+                    break;
+                }
+                if (pattern[idx] === ",") {
+                    idx += 1;
+                    continue;
+                }
+                parseBinding();
+                skipWs();
+                if (pattern[idx] === "=") {
+                    idx += 1;
+                    skipDefaultInitializer();
+                }
+                skipWs();
+                if (pattern[idx] === ",") idx += 1;
+            }
+        } else {
+            const idMatch = /^[A-Za-z_$][\w$]*/.exec(pattern.slice(idx));
+            if (idMatch) {
+                target.add(idMatch[0]);
+                idx += idMatch[0].length;
+            }
+        }
+    };
+
+    parseBinding();
+}
+
+function scanExportedVariablesAndLists(source: string): {
+    variableNames: Set<string>;
+    hasNamedBraceExports: boolean;
+    braceExportNames: Set<string>;
+} {
+    const masked = maskStringsAndComments(source);
+    const variableNames = new Set<string>();
+    const braceExportNames = new Set<string>();
+    let hasNamedBraceExports = false;
+
+    const len = masked.length;
+    let i = 0;
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+
+    const isWordBoundary = (pos: number): boolean =>
+        pos < 0 || pos >= len || !/[\w$]/.test(masked[pos]);
+
+    const skipWs = (): void => {
+        while (i < len && /\s/.test(masked[i])) i += 1;
+    };
+
+    const readBalanced = (open: string, close: string): string => {
+        const start = i;
+        let depth = 0;
+        while (i < len) {
+            if (masked[i] === open) depth += 1;
+            else if (masked[i] === close) {
+                depth -= 1;
+                if (depth === 0) {
+                    i += 1;
+                    return masked.slice(start, i);
+                }
+            }
+            i += 1;
+        }
+        return masked.slice(start, i);
+    };
+
+    while (i < len) {
+        const ch = masked[i];
+        if (ch === "{") {
+            braceDepth += 1;
+            i += 1;
+            continue;
+        }
+        if (ch === "}") {
+            braceDepth = Math.max(0, braceDepth - 1);
+            i += 1;
+            continue;
+        }
+        if (ch === "(") {
+            parenDepth += 1;
+            i += 1;
+            continue;
+        }
+        if (ch === ")") {
+            parenDepth = Math.max(0, parenDepth - 1);
+            i += 1;
+            continue;
+        }
+        if (ch === "[") {
+            bracketDepth += 1;
+            i += 1;
+            continue;
+        }
+        if (ch === "]") {
+            bracketDepth = Math.max(0, bracketDepth - 1);
+            i += 1;
+            continue;
+        }
+
+        if (
+            braceDepth === 0 &&
+            parenDepth === 0 &&
+            bracketDepth === 0 &&
+            masked.startsWith("export", i) &&
+            isWordBoundary(i - 1) &&
+            isWordBoundary(i + 6)
+        ) {
+            i += 6;
+            skipWs();
+
+            if (masked.startsWith("type", i) && isWordBoundary(i + 4)) {
+                const afterType = i + 4;
+                let probe = afterType;
+                while (probe < len && /\s/.test(masked[probe])) probe += 1;
+                if (masked[probe] === "{") {
+                    i = probe;
+                    readBalanced("{", "}");
+                    continue;
+                }
+            }
+
+            if (masked[i] === "{") {
+                hasNamedBraceExports = true;
+                const block = readBalanced("{", "}");
+                const inner = block.slice(1, -1);
+                for (const rawSpec of inner.split(",")) {
+                    const spec = rawSpec.trim();
+                    if (!spec) continue;
+                    const tokens = spec.split(/\s+/);
+                    if (tokens.length === 1) {
+                        braceExportNames.add(tokens[0]);
+                    } else if (tokens.length === 3 && tokens[1] === "as") {
+                        braceExportNames.add(tokens[2]);
+                    } else if (tokens.length === 2 && tokens[0] === "type") {
+                        continue;
+                    } else if (tokens.length === 4 && tokens[0] === "type" && tokens[2] === "as") {
+                        continue;
+                    }
+                }
+                continue;
+            }
+
+            const declMatch = /^(?:const|let|var)\b/.exec(masked.slice(i));
+            if (declMatch) {
+                i += declMatch[0].length;
+                while (i < len) {
+                    skipWs();
+                    if (masked[i] === "{" || masked[i] === "[") {
+                        const open = masked[i];
+                        const close = open === "{" ? "}" : "]";
+                        const pattern = readBalanced(open, close);
+                        extractPatternIdentifiers(pattern, variableNames);
+                    } else {
+                        const idMatch = /^[A-Za-z_$][\w$]*/.exec(masked.slice(i));
+                        if (!idMatch) break;
+                        variableNames.add(idMatch[0]);
+                        i += idMatch[0].length;
+                    }
+
+                    skipWs();
+                    if (masked[i] === "!" && masked[i + 1] === ":") {
+                        i += 1;
+                    }
+                    if (masked[i] === ":") {
+                        i += 1;
+                        let tParen = 0;
+                        let tBracket = 0;
+                        let tBrace = 0;
+                        let tAngle = 0;
+                        while (i < len) {
+                            const tc = masked[i];
+                            if (tc === "=" && masked[i + 1] === ">") {
+                                i += 2;
+                                continue;
+                            }
+                            if (
+                                tParen === 0 &&
+                                tBracket === 0 &&
+                                tBrace === 0 &&
+                                tAngle === 0 &&
+                                (tc === "=" || tc === "," || tc === ";")
+                            ) {
+                                break;
+                            }
+                            if (tc === "(") tParen += 1;
+                            else if (tc === ")") tParen = Math.max(0, tParen - 1);
+                            else if (tc === "[") tBracket += 1;
+                            else if (tc === "]") tBracket = Math.max(0, tBracket - 1);
+                            else if (tc === "{") tBrace += 1;
+                            else if (tc === "}") tBrace = Math.max(0, tBrace - 1);
+                            else if (tc === "<") tAngle += 1;
+                            else if (tc === ">") tAngle = Math.max(0, tAngle - 1);
+                            i += 1;
+                        }
+                    }
+
+                    skipWs();
+                    if (masked[i] === "=") {
+                        i += 1;
+                        let eParen = 0;
+                        let eBracket = 0;
+                        let eBrace = 0;
+                        while (i < len) {
+                            const ec = masked[i];
+                            if (eParen === 0 && eBracket === 0 && eBrace === 0) {
+                                if (ec === "," || ec === ";") {
+                                    break;
+                                }
+                                if (ec === "\n") {
+                                    const nextLineMatch = /^\s*([A-Za-z_$][\w$]*)/.exec(
+                                        masked.slice(i + 1),
+                                    );
+                                    if (nextLineMatch && STATEMENT_STARTERS.has(nextLineMatch[1])) {
+                                        break;
+                                    }
+                                }
+                            }
+                            if (ec === "(") eParen += 1;
+                            else if (ec === ")") eParen = Math.max(0, eParen - 1);
+                            else if (ec === "[") eBracket += 1;
+                            else if (ec === "]") eBracket = Math.max(0, eBracket - 1);
+                            else if (ec === "{") eBrace += 1;
+                            else if (ec === "}") eBrace = Math.max(0, eBrace - 1);
+                            i += 1;
+                        }
+                    }
+
+                    skipWs();
+                    if (masked[i] === ",") {
+                        i += 1;
+                        continue;
+                    }
+                    if (masked[i] === ";") {
+                        i += 1;
+                    }
+                    break;
+                }
+                continue;
+            }
+        }
+
+        i += 1;
+    }
+
+    return { variableNames, hasNamedBraceExports, braceExportNames };
+}
+
 async function readExports(filePath: string): Promise<ModuleExports> {
     await init;
     const source = fs.readFileSync(filePath, "utf-8");
@@ -149,8 +606,34 @@ async function readExports(filePath: string): Promise<ModuleExports> {
         fail(`cannot read the exports of ${filePath}: ${errorMessage(error)}`);
     }
     const [imports, exports] = lexed;
+    const masked = maskStringsAndComments(source);
+    const names = new Set<string>();
+
+    for (let idx = 0; idx < exports.length; idx += 1) {
+        const current = exports[idx];
+        const next = exports[idx + 1];
+        if (current.n === "type" && next) {
+            const between = masked.slice(current.e, next.s);
+            if (!/[,;{}]/.test(between)) {
+                idx += 1;
+                continue;
+            }
+        }
+        names.add(current.n);
+    }
+
+    const scanned = scanExportedVariablesAndLists(source);
+    for (const varName of scanned.variableNames) {
+        names.add(varName);
+    }
+    if (scanned.hasNamedBraceExports) {
+        for (const braceName of scanned.braceExportNames) {
+            names.add(braceName);
+        }
+    }
+
     return {
-        names: new Set(exports.map((entry) => entry.n)),
+        names,
         reexportsAll: imports.some((entry) => STAR_REEXPORT.test(source.slice(entry.ss, entry.s))),
     };
 }

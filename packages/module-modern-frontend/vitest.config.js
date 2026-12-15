@@ -7,11 +7,18 @@ import { fileURLToPath } from "node:url";
 
 export default defineConfig({
     resolve: {
-        alias: {
-            "mage-obsidian/runtime": fileURLToPath(
-                new URL("../js-package-utils/src/runtime", import.meta.url),
-            ),
-        },
+        alias: [
+            {
+                find: /^MageObsidian_ModernFrontend::js\/(.*)$/,
+                replacement: `${fileURLToPath(new URL("./src/view/frontend/web/js", import.meta.url))}/$1.ts`,
+            },
+            {
+                find: "mage-obsidian/runtime",
+                replacement: fileURLToPath(
+                    new URL("../js-package-utils/src/runtime", import.meta.url),
+                ),
+            },
+        ],
     },
     test: {
         environment: "node",

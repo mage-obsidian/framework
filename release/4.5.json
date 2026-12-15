@@ -239,9 +239,9 @@
         "validateCommand": [
             "openspec",
             "validate",
-            "--all",
-            "--strict"
-        ]
+            "--all"
+        ],
+        "strictSyncedSpecs": true
     },
     "candidateGate": {
         "profile": "pairwise",

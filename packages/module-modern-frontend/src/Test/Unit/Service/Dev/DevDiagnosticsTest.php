@@ -552,4 +552,37 @@ class DevDiagnosticsTest extends TestCase
         $this->assertNull($this->diagnostics->extractOxideVersion(null));
         $this->assertNull($this->diagnostics->extractOxideVersion('invalid'));
     }
+
+    public function testWithdrawIncompletableMethodsSetToZeroWarnsWithRiskAndFix(): void
+    {
+        $result = $this->diagnostics->evaluateWithdrawIncompletableMethods('0');
+
+        $this->assertSame(CheckResult::STATUS_WARN, $result->status);
+        $this->assertFalse($result->isError());
+        $this->assertStringContainsString(DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH, $result->message);
+        $this->assertStringContainsString('can never be collected', $result->message);
+        $this->assertStringContainsString('config:set', $result->hint);
+        $this->assertStringContainsString(DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH . ' 1', $result->hint);
+    }
+
+    public function testWithdrawIncompletableMethodsSetToOneIsOk(): void
+    {
+        $result = $this->diagnostics->evaluateWithdrawIncompletableMethods('1');
+
+        $this->assertTrue($result->isOk());
+        $this->assertSame('', $result->hint);
+    }
+
+    public function testWithdrawIncompletableMethodsUnsetIsOk(): void
+    {
+        $this->assertTrue($this->diagnostics->evaluateWithdrawIncompletableMethods(null)->isOk());
+        $this->assertTrue($this->diagnostics->evaluateWithdrawIncompletableMethods('')->isOk());
+    }
+
+    public function testWithdrawIncompletableMethodsNeverFailsTheDoctor(): void
+    {
+        $this->assertFalse(
+            $this->diagnostics->hasError([$this->diagnostics->evaluateWithdrawIncompletableMethods('0')])
+        );
+    }
 }

@@ -6,9 +6,9 @@ export type Decoder<T> = (value: unknown) => T;
 
 export type Decoded<D> = D extends Decoder<infer T> ? T : never;
 
-type Fields = Record<string, Decoder<unknown>>;
+export type Fields = Record<string, Decoder<unknown>>;
 
-type Shape<F extends Fields> = { [K in keyof F]: Decoded<F[K]> };
+export type Shape<F extends Fields> = { [K in keyof F]: Decoded<F[K]> };
 
 const DECIMAL_TEXT = /^-?\d+(\.\d+)?$/;
 

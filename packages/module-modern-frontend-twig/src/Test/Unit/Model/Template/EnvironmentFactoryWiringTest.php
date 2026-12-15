@@ -214,7 +214,8 @@ class EnvironmentFactoryWiringTest extends TestCase
         self::assertStringContainsString('href="https://acme.test/bag?c=1&amp;v=2"', $renderedByPath);
         self::assertStringNotContainsString('&amp;amp;', $renderedByPath);
         self::assertStringContainsString('>Leather Bag</a>', $renderedByPath);
-        self::assertStringContainsString('<p class="count">1,250</p>', $renderedByPath);
+        $expectedQty = (string)$this->createLocaleFormatter()->formatNumber(1250);
+        self::assertStringContainsString('<p class="count">' . $expectedQty . '</p>', $renderedByPath);
         self::assertStringContainsString('<p class="store">Obsidian Demo Store</p>', $renderedByPath);
         self::assertStringContainsString('src="https://acme.test/media/catalog/product/bag.jpg"', $renderedByPath);
         self::assertStringContainsString('alt="Item BAG-01"', $renderedByPath);

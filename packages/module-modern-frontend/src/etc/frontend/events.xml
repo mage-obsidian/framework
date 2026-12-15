@@ -11,4 +11,8 @@
         <observer name="mage_obsidian_add_layout_handles"
                   instance="MageObsidian\ModernFrontend\Observer\AddObsidianLayoutHandles"/>
     </event>
+    <event name="customer_login">
+        <observer name="mage_obsidian_bump_private_content_version_on_get_login"
+                  instance="MageObsidian\ModernFrontend\Observer\BumpPrivateContentVersionOnGetLogin"/>
+    </event>
 </config>

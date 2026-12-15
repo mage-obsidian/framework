@@ -56,6 +56,7 @@
     <type name="MageObsidian\ModernFrontendCli\Console\Command\I18nCollectCommand">
         <arguments>
             <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            <argument name="phpExtractor" xsi:type="object">MageObsidian\ModernFrontend\Service\I18n\PhpPhraseExtractor</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontendCli\Console\Command\FrontendDoctorCommand">

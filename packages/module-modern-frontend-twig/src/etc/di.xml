@@ -53,6 +53,16 @@
             <argument name="localTemplateDigest" xsi:type="object">MageObsidian\ModernFrontendTwig\Model\Cache\LocalTemplateDigest</argument>
         </arguments>
     </type>
+    <type name="MageObsidian\ModernFrontendTwig\Model\Template\StyleTag">
+        <arguments>
+            <argument name="request" xsi:type="object">Magento\Framework\App\RequestInterface</argument>
+        </arguments>
+    </type>
+    <type name="MageObsidian\ModernFrontendTwig\Model\Template\FilesystemLoader">
+        <arguments>
+            <argument name="componentRegistrar" xsi:type="object">Magento\Framework\Component\ComponentRegistrarInterface</argument>
+        </arguments>
+    </type>
     <type name="Magento\Framework\Console\CommandListInterface">
         <arguments>
             <argument name="commands" xsi:type="array">

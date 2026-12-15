@@ -355,4 +355,9 @@
             <argument name="localeFallbackResolver" xsi:type="object">MageObsidian\ModernFrontend\Service\I18n\LocaleFallbackResolver</argument>
         </arguments>
     </type>
+    <type name="MageObsidian\ModernFrontend\Plugin\Csp\AdmitDynamicCspPolicy">
+        <arguments>
+            <argument name="renderContext" xsi:type="object">MageObsidian\ModernFrontend\Service\RenderContext</argument>
+        </arguments>
+    </type>
 </config>

@@ -13,6 +13,7 @@ use Magento\Framework\App\State;
 use Magento\Framework\Filesystem\DriverInterface;
 use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
 use MageObsidian\ModernFrontend\Service\I18n\CsvDictionary;
+use MageObsidian\ModernFrontend\Service\I18n\PhpPhraseExtractor;
 use MageObsidian\ModernFrontend\Service\I18n\TwigPhraseExtractor;
 use MageObsidian\ModernFrontend\Service\I18n\VuePhraseExtractor;
 use MageObsidian\ModernFrontendCli\Console\Command\I18nCollectCommand;
@@ -106,7 +107,8 @@ class I18nCollectCommandTest extends TestCase
             new TwigPhraseExtractor(),
             new CsvDictionary(),
             $this->driver(),
-            new DevelopmentOnly($state)
+            new DevelopmentOnly($state),
+            new PhpPhraseExtractor()
         );
 
         $tester = new CommandTester($command);
@@ -229,5 +231,40 @@ class I18nCollectCommandTest extends TestCase
 
         $this->assertStringContainsString('modules:Vendor_Storefront', $tester->getDisplay());
         $this->assertStringContainsString('themes:Vendor/theme', $tester->getDisplay());
+    }
+
+    public function testCollectsLiteralPhpTranslationCallsAndSkipsTestDirectories(): void
+    {
+        $this->files[self::MODULE_SRC . '/Controller/Order/Cancel.php'] = <<<'PHP'
+<?php
+namespace Vendor\Storefront\Controller\Order;
+
+class Cancel
+{
+    public function execute(): void
+    {
+        // __('Ignored PHP comment')
+        $msg1 = __('You canceled the order.');
+        $msg2 = \__('The order has not been canceled.');
+        $msg3 = __('You have not canceled the item.');
+    }
+}
+PHP;
+        $this->files[self::MODULE_SRC . '/Test/Unit/Controller/Order/CancelTest.php'] = <<<'PHP'
+<?php
+__('Fixture phrase inside unit test must not enter CSV');
+PHP;
+
+        $this->collect();
+        $firstCsv = $this->files[self::MODULE_SRC . '/i18n/en_US.csv'] ?? '';
+        $this->collect();
+        $secondCsv = $this->files[self::MODULE_SRC . '/i18n/en_US.csv'] ?? '';
+
+        $this->assertStringContainsString('"You canceled the order.","You canceled the order."', $firstCsv);
+        $this->assertStringContainsString('"The order has not been canceled.","The order has not been canceled."', $firstCsv);
+        $this->assertStringContainsString('"You have not canceled the item.","You have not canceled the item."', $firstCsv);
+        $this->assertStringNotContainsString('Ignored PHP comment', $firstCsv);
+        $this->assertStringNotContainsString('Fixture phrase inside unit test', $firstCsv);
+        $this->assertSame($firstCsv, $secondCsv);
     }
 }

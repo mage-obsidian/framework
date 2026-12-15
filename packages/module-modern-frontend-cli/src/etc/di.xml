@@ -65,6 +65,7 @@
     <type name="MageObsidian\ModernFrontendCli\Console\Command\FrontendDoctorCommand">
         <arguments>
             <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+            <argument name="edgeCacheCapabilities" xsi:type="object">MageObsidian\ModernFrontend\Api\EdgeCacheCapabilitiesInterface</argument>
         </arguments>
     </type>
     <type name="MageObsidian\ModernFrontendCli\Console\Command\FrontendDevCommand">

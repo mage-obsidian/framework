@@ -34,9 +34,7 @@ final class HtmlEscaperRuntime implements RuntimeExtensionInterface
         }
 
         if ($autoescape && $string instanceof Markup) {
-            return $string->isSafeFor('html')
-                ? (string)$string
-                : $this->escape((string)$string, 'html', $charset, false);
+            return (string)$string;
         }
 
         if (!is_string($string)) {

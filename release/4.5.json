@@ -105,7 +105,7 @@
         {
             "id": "storefront-catalog-performance-buyform-and-integrations",
             "wave": 3,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "storefront",
                 "theme-default",
@@ -115,7 +115,7 @@
         {
             "id": "storefront-checkout-payments-slots-and-pickup",
             "wave": 3,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "storefront",
                 "theme-default",
@@ -125,7 +125,7 @@
         {
             "id": "storefront-themes-emails-and-order-comms",
             "wave": 3,
-            "status": "planned",
+            "status": "merged",
             "repos": [
                 "storefront",
                 "theme-default",

@@ -28,6 +28,7 @@ use MageObsidian\ModernFrontend\Service\Dev\AdobeCommerceInventory;
 use MageObsidian\ModernFrontend\Service\Dev\CheckResult;
 use MageObsidian\ModernFrontend\Service\Dev\DevDiagnostics;
 use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
+use MageObsidian\ModernFrontend\Service\Dev\ModuleCoverageProvider;
 use MageObsidian\ModernFrontend\Service\Dev\ProbeResult;
 use MageObsidian\ModernFrontendCli\Utils\CustomSymfonyStyle;
 use Symfony\Component\Console\Command\Command;
@@ -80,7 +81,8 @@ class FrontendDoctorCommand extends Command
         private readonly TailwindCli $tailwind,
         private readonly DeltaStylesheet $cmsDelta,
         private readonly ModuleListInterface $moduleList,
-        private readonly AdobeCommerceInventory $adobeCommerce
+        private readonly AdobeCommerceInventory $adobeCommerce,
+        private readonly ?ModuleCoverageProvider $moduleCoverage = null
     ) {
         parent::__construct();
     }
@@ -147,6 +149,7 @@ class FrontendDoctorCommand extends Command
         }
 
         $this->renderResults($io, $results);
+        $this->reportModuleCoverage($io);
         $this->reportAdobeCommerce($io);
 
         if ($this->diagnostics->hasError($results)) {
@@ -405,6 +408,43 @@ class FrontendDoctorCommand extends Command
         }
 
         return $dirs;
+    }
+
+    private function reportModuleCoverage(CustomSymfonyStyle $io): void
+    {
+        if ($this->moduleCoverage === null) {
+            return;
+        }
+
+        $matrix = $this->moduleCoverage->collect();
+        $entries = $matrix['entries'] ?? [];
+        $counts = $matrix['counts'] ?? [];
+
+        $io->section('Module Coverage');
+
+        if ($entries === []) {
+            $io->text('No storefront modules detected.');
+            return;
+        }
+
+        $rows = [];
+        foreach ($entries as $entry) {
+            $providers = $entry['by'] ?? [];
+            $rows[] = [
+                $entry['module'],
+                $entry['status'],
+                $providers === [] ? '-' : implode(', ', $providers),
+            ];
+        }
+
+        $io->table(['Module', 'Status', 'Provided By'], $rows);
+        $io->text(sprintf(
+            'Coverage summary: %d covered, %d adopted, %d native-obsidian, %d uncovered.',
+            (int)($counts['covered'] ?? 0),
+            (int)($counts['adopted'] ?? 0),
+            (int)($counts['native-obsidian'] ?? 0),
+            (int)($counts['uncovered'] ?? 0)
+        ));
     }
 
     private function reportAdobeCommerce(CustomSymfonyStyle $io): void

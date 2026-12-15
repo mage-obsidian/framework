@@ -27,6 +27,7 @@
     -->
     <type name="MageObsidian\ModernFrontendTwig\Model\Template\EnvironmentFactory">
         <arguments>
+            <argument name="escaper" xsi:type="object">Magento\Framework\Escaper</argument>
             <argument name="extensions" xsi:type="array">
                 <item name="mage_obsidian" xsi:type="object">MageObsidian\ModernFrontendTwig\Model\Template\Extension\MageObsidianExtension</item>
                 <item name="format" xsi:type="object">MageObsidian\ModernFrontendTwig\Model\Template\Extension\FormatExtension</item>
@@ -40,6 +41,16 @@
     <type name="MageObsidian\ModernFrontendTwig\Model\Template\TemplateNamespaces">
         <arguments>
             <argument name="namespaces" xsi:type="array"/>
+        </arguments>
+    </type>
+    <type name="MageObsidian\ModernFrontendTwig\Model\Cache\LocalTemplateDigest">
+        <arguments>
+            <argument name="directoryList" xsi:type="object">Magento\Framework\App\Filesystem\DirectoryList</argument>
+        </arguments>
+    </type>
+    <type name="MageObsidian\ModernFrontendTwig\Model\Cache\BuildSignature">
+        <arguments>
+            <argument name="localTemplateDigest" xsi:type="object">MageObsidian\ModernFrontendTwig\Model\Cache\LocalTemplateDigest</argument>
         </arguments>
     </type>
     <type name="Magento\Framework\Console\CommandListInterface">

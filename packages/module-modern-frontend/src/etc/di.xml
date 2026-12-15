@@ -38,6 +38,18 @@
             <argument name="default" xsi:type="string">WebPage</argument>
         </arguments>
     </type>
+    <type name="MageObsidian\ModernFrontend\Model\SchemaOrg\Builder\ProductBuilder">
+        <arguments>
+            <argument name="priceRangeProviders" xsi:type="array">
+                <item name="simple" xsi:type="object">MageObsidian\ModernFrontend\Model\SchemaOrg\PriceRange\SimplePriceRangeProvider</item>
+                <item name="virtual" xsi:type="object">MageObsidian\ModernFrontend\Model\SchemaOrg\PriceRange\SimplePriceRangeProvider</item>
+                <item name="downloadable" xsi:type="object">MageObsidian\ModernFrontend\Model\SchemaOrg\PriceRange\SimplePriceRangeProvider</item>
+                <item name="configurable" xsi:type="object">MageObsidian\ModernFrontend\Model\SchemaOrg\PriceRange\ConfigurablePriceRangeProvider</item>
+                <item name="grouped" xsi:type="object">MageObsidian\ModernFrontend\Model\SchemaOrg\PriceRange\GroupedPriceRangeProvider</item>
+                <item name="bundle" xsi:type="object">MageObsidian\ModernFrontend\Model\SchemaOrg\PriceRange\BundlePriceRangeProvider</item>
+            </argument>
+        </arguments>
+    </type>
 
     <type name="MageObsidian\ModernFrontend\Service\ConfigManager">
         <arguments>
@@ -171,6 +183,11 @@
             <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
         </arguments>
     </type>
+    <type name="MageObsidian\ModernFrontend\Service\Dev\ModuleCoverageProvider">
+        <arguments>
+            <argument name="fileDriver" xsi:type="object">Magento\Framework\Filesystem\Driver\File</argument>
+        </arguments>
+    </type>
 
     <type name="Magento\Deploy\Model\Mode">
         <plugin
@@ -221,6 +238,10 @@
         <arguments>
             <argument name="ignoredClassPrefixes" xsi:type="array">
                 <item name="pagebuilder" xsi:type="string">pagebuilder-</item>
+            </argument>
+            <argument name="sources" xsi:type="array">
+                <item name="pages" xsi:type="object">MageObsidian\ModernFrontend\Service\Cms\Source\PageContentSource</item>
+                <item name="blocks" xsi:type="object">MageObsidian\ModernFrontend\Service\Cms\Source\BlockContentSource</item>
             </argument>
         </arguments>
     </type>

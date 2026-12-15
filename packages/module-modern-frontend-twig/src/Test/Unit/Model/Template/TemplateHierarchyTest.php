@@ -40,7 +40,11 @@ class TemplateHierarchyTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->root = sys_get_temp_dir() . '/mage-obsidian-hierarchy-' . uniqid('', true);
+        $base = dirname(__DIR__, 5) . '/.claude-tmp';
+        if (!is_dir($base)) {
+            mkdir($base, 0o775, true);
+        }
+        $this->root = $base . '/mage-obsidian-hierarchy-' . uniqid('', true);
 
         $this->childPath = $this->write('themes/frontend/Acme/child/Acme_Demo/templates/html/x.twig', 'child');
         $this->basePath = $this->write('themes/frontend/Acme/base/Acme_Demo/templates/html/x.twig', 'base');
@@ -236,6 +240,10 @@ class TemplateHierarchyTest extends TestCase
             'plain text' => ["<code>'@parent'</code>"],
             'verbatim' => ["{% verbatim %}{% extends '@parent' %}{% endverbatim %}"],
             'inline comment' => ["{{ label # '@parent'\n }}"],
+            'plain text after nested hash' => ["{{ {\"a\": {\"b\": 1}} }} '@parent'"],
+            'plain text after tight nested hash' => ["{{{\"a\":{\"b\":1}}}} '@parent'"],
+            'outer interpolated string literal text' => ["{{ \"hello #{name} '@parent'\" }}"],
+            'interpolated hash with brace in string' => ["{{ \"value #{{\"k\": \"}\"}} '@parent'\" }}"],
         ];
     }
 
@@ -313,6 +321,36 @@ class TemplateHierarchyTest extends TestCase
 
         $this->assertSame(
             "{% extends '" . TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE . "' %}",
+            $rewritten
+        );
+    }
+
+    public function testRewritesParentAfterNestedTwigHashLiteralsInSameExpression(): void
+    {
+        $levelled = TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE;
+
+        $rewritten = $this->hierarchy()->rewrite(
+            '{{ render_item({"a": {"b": 1}}, include("@parent")) }}{{ {"x": {"y": {"z": 2}}} ? include(\'@parent\') : "" }}',
+            $this->childPath
+        );
+
+        $this->assertSame(
+            '{{ render_item({"a": {"b": 1}}, include("' . $levelled . '")) }}{{ {"x": {"y": {"z": 2}}} ? include(\'' . $levelled . '\') : "" }}',
+            $rewritten
+        );
+    }
+
+    public function testRewritesParentInsideStringInterpolationWithoutCorruptingOuterQuotes(): void
+    {
+        $levelled = TemplateHierarchy::FROM_PREFIX . 'frontend/Acme/base:' . self::TEMPLATE;
+
+        $rewritten = $this->hierarchy()->rewrite(
+            '{{ "before #{include("@parent")} middle #{include(\'@parent\')} after" }}',
+            $this->childPath
+        );
+
+        $this->assertSame(
+            '{{ "before #{include("' . $levelled . '")} middle #{include(\'' . $levelled . '\')} after" }}',
             $rewritten
         );
     }

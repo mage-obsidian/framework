@@ -25,6 +25,11 @@
             </argument>
         </arguments>
     </virtualType>
+    <type name="MageObsidian\ModernFrontend\Framework\Module\Manager">
+        <arguments>
+            <argument name="themes" xsi:type="object">Magento\Framework\View\Design\Theme\FlyweightFactory</argument>
+        </arguments>
+    </type>
     <type name="Magento\Framework\View\Asset\ConfigInterface">
         <plugin name="mageObsidian_skipMinifyHtmlForObsidianThemes"
                 type="MageObsidian\ModernFrontend\Plugin\View\Asset\MinifyHtmlThemePlugin"/>

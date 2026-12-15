@@ -312,7 +312,12 @@ class TemplateHierarchy
             $kind = $match[1][0];
 
             if ($kind === '#') {
-                $position = $this->after($code, '/#\}/', $start + 2);
+                $isDocComment = ($start + 2) < strlen($code)
+                    && $code[$start + 2] === '#'
+                    && (($start + 3) >= strlen($code) || $code[$start + 3] !== '}');
+                $position = $isDocComment
+                    ? $this->after($code, '/##\}/', $start + 3)
+                    : $this->after($code, '/#\}/', $start + 2);
                 continue;
             }
 
@@ -330,17 +335,24 @@ class TemplateHierarchy
     private function scanExpression(string $code, int $from, string $close, array &$references): int
     {
         $length = strlen($code);
+        $closeLength = strlen($close);
         $position = $from;
+        $braceDepth = 0;
 
         while ($position < $length) {
             $character = $code[$position];
 
-            if ($character === '\'' || $character === '"') {
-                $end = $this->stringEnd($code, $position);
-                if (substr($code, $position + 1, $end - $position - 1) === self::PARENT) {
-                    $references[$position] = $character;
+            if ($character === '\'') {
+                $end = $this->singleQuotedStringEnd($code, $position);
+                if ($end < $length && substr($code, $position + 1, $end - $position - 1) === self::PARENT) {
+                    $references[$position] = '\'';
                 }
                 $position = $end + 1;
+                continue;
+            }
+
+            if ($character === '"') {
+                $position = $this->scanDoubleQuotedString($code, $position, $references);
                 continue;
             }
 
@@ -349,8 +361,14 @@ class TemplateHierarchy
                 continue;
             }
 
-            if (substr_compare($code, $close, $position, 2) === 0) {
-                return $position + 2;
+            if ($braceDepth === 0 && substr_compare($code, $close, $position, $closeLength) === 0) {
+                return $position + $closeLength;
+            }
+
+            if ($character === '{') {
+                $braceDepth++;
+            } elseif ($character === '}' && $braceDepth > 0) {
+                $braceDepth--;
             }
 
             $position++;
@@ -359,15 +377,48 @@ class TemplateHierarchy
         return $length;
     }
 
-    private function stringEnd(string $code, int $open): int
+    private function scanDoubleQuotedString(string $code, int $open, array &$references): int
     {
         $length = strlen($code);
-        $quote = $code[$open];
+        $position = $open + 1;
+        $hasInterpolation = false;
+
+        while ($position < $length) {
+            $character = $code[$position];
+
+            if ($character === '\\') {
+                $position += 2;
+                continue;
+            }
+
+            if ($character === '#' && ($position + 1) < $length && $code[$position + 1] === '{') {
+                $hasInterpolation = true;
+                $position = $this->scanExpression($code, $position + 2, '}', $references);
+                continue;
+            }
+
+            if ($character === '"') {
+                if (!$hasInterpolation && substr($code, $open + 1, $position - $open - 1) === self::PARENT) {
+                    $references[$open] = '"';
+                }
+
+                return $position + 1;
+            }
+
+            $position++;
+        }
+
+        return $length;
+    }
+
+    private function singleQuotedStringEnd(string $code, int $open): int
+    {
+        $length = strlen($code);
 
         for ($position = $open + 1; $position < $length; $position++) {
             if ($code[$position] === '\\') {
                 $position++;
-            } elseif ($code[$position] === $quote) {
+            } elseif ($code[$position] === '\'') {
                 return $position;
             }
         }

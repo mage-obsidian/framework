@@ -292,9 +292,15 @@
             ],
             "packagesGlob": "packages/*",
             "requiredFiles": [
-                "LICENSE",
-                "NOTICE"
+                "LICENSE"
             ],
+            "packageRequiredFiles": {
+                "storefront/theme-base": [
+                    "NOTICE",
+                    "licenses/OSL-3.0.txt",
+                    "licenses/AFL-3.0.txt"
+                ]
+            },
             "exemptPackages": []
         },
         "audit": {
@@ -327,13 +333,39 @@
     },
     "docs": {
         "repo": "docs",
+        "siteDir": ".claude-tmp/site",
         "checks": [
-            "parity",
-            "voseo",
-            "links",
-            "links_internal",
-            "phrases",
-            "redirects"
+            {
+                "name": "parity",
+                "args": [
+                    "docs"
+                ]
+            },
+            {
+                "name": "voseo",
+                "args": [
+                    "docs"
+                ]
+            },
+            {
+                "name": "links_internal",
+                "args": [
+                    ".claude-tmp/site"
+                ]
+            },
+            {
+                "name": "phrases",
+                "args": [
+                    ".claude-tmp/site"
+                ]
+            },
+            {
+                "name": "redirects",
+                "args": [
+                    "scripts/fixtures/sitemap-2026-10-06.xml",
+                    ".claude-tmp/site"
+                ]
+            }
         ],
         "strictBuild": true
     },

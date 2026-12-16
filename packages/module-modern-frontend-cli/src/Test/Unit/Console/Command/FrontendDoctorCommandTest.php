@@ -36,6 +36,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class FrontendDoctorCommandTest extends TestCase
 {
+    private array $mtimes = [];
+
     protected function setUp(): void
     {
         if (!interface_exists(ConfigManagerInterface::class)) {
@@ -271,6 +273,66 @@ final class FrontendDoctorCommandTest extends TestCase
         $this->assertStringContainsString('No theme versions its own tsconfig.typecheck.json', $display);
     }
 
+    public function testWarnsAboutCriticalCssOlderThanTheGeneratedStylesheet(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $stale = $theme . '/web/critical/catalog_category_view.css';
+        $fresh = $theme . '/web/critical/cms_index_index.css';
+        $stylesheet = $theme . '/web/generated/css/style.css';
+        $this->mtimes = [$stylesheet => 2000, $stale => 1000, $fresh => 3000];
+
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$stylesheet => '', $stale => '', $fresh => ''],
+            [$theme => [], $theme . '/web/critical' => [$stale, $fresh]],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('1 critical CSS file(s) are older than web/generated/css/style.css', $display);
+        $this->assertStringContainsString($stale, $display);
+        $this->assertStringNotContainsString($fresh, $display);
+        $this->assertStringContainsString('mage-obsidian:frontend:critical-css', $display);
+    }
+
+    public function testStaysSilentWhenEveryCriticalCssIsNewerThanTheStylesheet(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $critical = $theme . '/web/critical/cms_index_index.css';
+        $stylesheet = $theme . '/web/generated/css/style.css';
+        $this->mtimes = [$stylesheet => 2000, $critical => 2000];
+
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$stylesheet => '', $critical => ''],
+            [$theme => [], $theme . '/web/critical' => [$critical]],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No critical CSS file is older than its theme stylesheet', $display);
+    }
+
+    public function testSkipsCriticalCssFreshnessWhenTheThemeHasNoGeneratedStylesheet(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $critical = $theme . '/web/critical/cms_index_index.css';
+        $this->mtimes = [$critical => 1];
+
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$critical => ''],
+            [$theme => [], $theme . '/web/critical' => [$critical]],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No critical CSS file is older than its theme stylesheet', $display);
+    }
+
     private function headerDoctor(
         array $headerModes,
         array $extraFiles = [],
@@ -347,6 +409,10 @@ final class FrontendDoctorCommandTest extends TestCase
         );
         $driver->method('readDirectory')->willReturnCallback(
             static fn (string $path): array => $dirs[$path] ?? []
+        );
+        $mtimes = $this->mtimes;
+        $driver->method('stat')->willReturnCallback(
+            static fn (string $path): array => isset($mtimes[$path]) ? ['mtime' => $mtimes[$path]] : []
         );
         $driver->method('fileGetContents')->willReturnCallback(
             static fn (string $path): string => $files[$path] ?? ''

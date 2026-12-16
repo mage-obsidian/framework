@@ -692,4 +692,21 @@ class DevDiagnosticsTest extends TestCase
     {
         $this->assertSame('ok', $this->diagnostics->evaluateVersionedTypecheckConfigs([])->status);
     }
+
+    public function testStaleCriticalCssIsAWarningWithTheRegenerateCommand(): void
+    {
+        $path = '/magento/app/design/frontend/Agency/shop/web/critical/catalog_category_view.css';
+
+        $result = $this->diagnostics->evaluateCriticalCssFreshness([$path]);
+
+        $this->assertSame('warn', $result->status);
+        $this->assertSame('Critical CSS freshness', $result->name);
+        $this->assertStringContainsString($path, $result->message);
+        $this->assertStringContainsString('mage-obsidian:frontend:critical-css', $result->hint);
+    }
+
+    public function testFreshCriticalCssIsHealthy(): void
+    {
+        $this->assertSame('ok', $this->diagnostics->evaluateCriticalCssFreshness([])->status);
+    }
 }

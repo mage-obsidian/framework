@@ -304,6 +304,26 @@ class DevDiagnostics
     }
 
     /**
+     * @param string[] $paths Full paths of web/critical/*.css files older than the theme's generated style.css.
+     */
+    public function evaluateCriticalCssFreshness(array $paths): CheckResult
+    {
+        if ($paths === []) {
+            return CheckResult::ok('Critical CSS freshness', 'No critical CSS file is older than its theme stylesheet.');
+        }
+
+        return CheckResult::warn(
+            'Critical CSS freshness',
+            sprintf(
+                '%d critical CSS file(s) are older than web/generated/css/style.css: %s.',
+                count($paths),
+                implode('; ', $paths)
+            ),
+            'Regenerate them with bin/magento mage-obsidian:frontend:critical-css <handle> after every theme build.'
+        );
+    }
+
+    /**
      * @param array<string, mixed> $modesByStore
      * @return array<string, string>
      */

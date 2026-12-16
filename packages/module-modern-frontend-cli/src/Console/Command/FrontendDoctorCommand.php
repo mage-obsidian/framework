@@ -60,6 +60,10 @@ class FrontendDoctorCommand extends Command
 
     private const THEME_TYPECHECK_CONFIG = 'tsconfig.typecheck.json';
 
+    private const THEME_GENERATED_STYLESHEET = 'web/generated/css/style.css';
+
+    private const THEME_CRITICAL_DIRECTORY = 'web/critical';
+
     private const VITE_MANIFEST_PATH = 'vite/package.json';
 
     private const VITE_INSTALLED_ENGINE_PATH = 'vite/node_modules/mage-obsidian/package.json';
@@ -157,6 +161,7 @@ class FrontendDoctorCommand extends Command
             $results[] = $this->diagnostics->evaluateVersionedTypecheckConfigs(
                 $this->findVersionedTypecheckConfigs($config)
             );
+            $results[] = $this->diagnostics->evaluateCriticalCssFreshness($this->findStaleCriticalCss($config));
         }
 
         $this->renderResults($io, $results);
@@ -310,6 +315,44 @@ class FrontendDoctorCommand extends Command
         }
 
         return array_values(array_unique($found));
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string[]
+     */
+    private function findStaleCriticalCss(array $config): array
+    {
+        $stale = [];
+        foreach (($config['themes'] ?? []) as $theme) {
+            $src = $theme['src'] ?? null;
+            if (!is_string($src)) {
+                continue;
+            }
+            $stylesheetTime = $this->modificationTime($src . '/' . self::THEME_GENERATED_STYLESHEET);
+            $directory = $src . '/' . self::THEME_CRITICAL_DIRECTORY;
+            if ($stylesheetTime === null || !$this->fileDriver->isDirectory($directory)) {
+                continue;
+            }
+            foreach ($this->fileDriver->readDirectory($directory) as $path) {
+                $time = str_ends_with($path, '.css') ? $this->modificationTime($path) : null;
+                if ($time !== null && $time < $stylesheetTime) {
+                    $stale[] = $path;
+                }
+            }
+        }
+
+        return array_values(array_unique($stale));
+    }
+
+    private function modificationTime(string $path): ?int
+    {
+        if (!$this->fileDriver->isExists($path)) {
+            return null;
+        }
+        $mtime = $this->fileDriver->stat($path)['mtime'] ?? null;
+
+        return is_int($mtime) ? $mtime : null;
     }
 
     private function evaluateTailwind(): CheckResult

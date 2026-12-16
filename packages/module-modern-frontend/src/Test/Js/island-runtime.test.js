@@ -17,8 +17,8 @@ describe("loadIslandRuntime", () => {
             vueLoads += 1;
             return {
                 ...(await importOriginal()),
-                createApp: (component, props) => ({ kind: "client", component, props, use: vi.fn() }),
-                createSSRApp: (component, props) => ({ kind: "ssr", component, props, use: vi.fn() }),
+                createApp: (component, props) => ({ kind: "client", component, props, use: vi.fn(), mount: vi.fn() }),
+                createSSRApp: (component, props) => ({ kind: "ssr", component, props, use: vi.fn(), mount: vi.fn() }),
             };
         });
         window.happyDOM.setURL("https://shop.test/");
@@ -122,5 +122,50 @@ describe("loadIslandRuntime", () => {
         expect(vueLoads).toBe(1);
         expect(load).toHaveBeenCalledTimes(1);
         expect(element.dataset.mageIslandMounted).toBeUndefined();
+    });
+
+    it("mounts an island on demand, once, whatever its declared strategy", async () => {
+        const { mountIslandNow } = await import("../../view/frontend/web/js/island-runtime.ts");
+        const { default: islandComponents } = await import("mage-obsidian/runtime/islandComponents.ts");
+        const load = vi.fn(async () => ({ default: { render: () => null } }));
+        islandComponents["Vendor_Mod/components/Panel"] = load;
+        const element = document.createElement("div");
+        element.dataset.component = "https://shop.test/static/generated/Vendor_Mod/components/Panel.js";
+        element.dataset.strategy = "interaction";
+
+        await Promise.all([mountIslandNow(element), mountIslandNow(element)]);
+        await mountIslandNow(element);
+
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(element.dataset.mageIslandReady).toBe("1");
+    });
+
+    it("rejects when the component cannot be loaded and lets a later call try again", async () => {
+        const { mountIslandNow } = await import("../../view/frontend/web/js/island-runtime.ts");
+        const { default: islandComponents } = await import("mage-obsidian/runtime/islandComponents.ts");
+        let attempts = 0;
+        islandComponents["Vendor_Mod/components/Flaky"] = async () => {
+            attempts += 1;
+            if (attempts === 1) {
+                throw new Error("network");
+            }
+            return { default: { render: () => null } };
+        };
+        const element = document.createElement("div");
+        element.dataset.component = "https://shop.test/static/generated/Vendor_Mod/components/Flaky.js";
+
+        await expect(mountIslandNow(element)).rejects.toThrow("network");
+        await mountIslandNow(element);
+
+        expect(attempts).toBe(2);
+        expect(element.dataset.mageIslandReady).toBe("1");
+    });
+
+    it("rejects for a component the build never produced", async () => {
+        const { mountIslandNow } = await import("../../view/frontend/web/js/island-runtime.ts");
+        const element = document.createElement("div");
+        element.dataset.component = "https://shop.test/static/generated/Vendor_Mod/components/Nope.js";
+
+        await expect(mountIslandNow(element)).rejects.toThrow(/did not mount/);
     });
 });

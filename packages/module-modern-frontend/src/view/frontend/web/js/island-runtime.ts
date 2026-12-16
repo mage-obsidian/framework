@@ -5,6 +5,7 @@
 import type { App } from 'vue';
 import {
     componentKey,
+    hydrateIsland,
     sectionHasItems,
     type IslandAnnouncement,
     type IslandElement,
@@ -160,4 +161,28 @@ export function createIslandDeps(
         },
         ...overrides,
     };
+}
+
+const explicitMounts = new WeakMap<object, Promise<void>>();
+
+export function mountIslandNow(
+    element: HTMLElement,
+    overrides: Partial<IslandDiscoverDeps> = {},
+): Promise<void> {
+    const existing = explicitMounts.get(element);
+    if (existing) {
+        return existing;
+    }
+    const mounting = hydrateIsland(element, createIslandDeps(overrides)).then(() => {
+        if (element.dataset.mageIslandReady !== '1') {
+            throw new Error(`The island "${element.dataset.component ?? ''}" did not mount.`);
+        }
+    });
+    explicitMounts.set(element, mounting);
+    mounting.catch(() => {
+        explicitMounts.delete(element);
+        delete element.dataset.mageIslandMounted;
+    });
+
+    return mounting;
 }

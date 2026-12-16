@@ -67,6 +67,9 @@ class DevDiagnostics
         'MageObsidian_Customer' => [
             'components/account/AccountMenu.vue',
         ],
+        'MageObsidian_Checkout' => [
+            'components/cart/MiniCart.vue',
+        ],
     ];
 
     public const PAGE_CACHE_VARY_ISSUE_URL = 'https://github.com/magento/magento2/issues/40474';

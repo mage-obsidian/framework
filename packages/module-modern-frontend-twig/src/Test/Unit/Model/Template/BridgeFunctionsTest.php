@@ -128,6 +128,27 @@ class BridgeFunctionsTest extends TestCase
         $this->assertSame('/view/logo.svg', $this->bridge->viewFileUrl($block, 'logo.svg'));
     }
 
+    public function testRenderVueForwardsABooleanOrAStrategyName(): void
+    {
+        $block = new class {
+            public array $strategies = [];
+            public function renderVueComponent(
+                string $name,
+                array $props = [],
+                bool|string $eager = false
+            ): string {
+                $this->strategies[] = $eager;
+                return '';
+            }
+        };
+
+        $this->bridge->renderVue($block, 'Vendor::Card', [], true);
+        $this->bridge->renderVue($block, 'Vendor::Card', [], 'interaction');
+        $this->bridge->renderVue($block, 'Vendor::Card', eager: 'section:wishlist');
+
+        $this->assertSame([true, 'interaction', 'section:wishlist'], $block->strategies);
+    }
+
     public function testRenderVueThrowsActionableErrorOnUnsupportedBlock(): void
     {
         // A block without renderVueComponent (mimics a core Magento block).

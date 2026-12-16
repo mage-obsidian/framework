@@ -119,7 +119,7 @@ class Template extends MagentoTemplate
      *
      * @param string $componentName Component name in the format "Vendor::Component".
      * @param array $props Properties to pass to the Vue component.
-     * @param bool $eager Mount immediately instead of on viewport entry.
+     * @param bool|string $eager Mount immediately instead of on viewport entry, or name a strategy.
      * @param string $serverHtml Server-rendered markup to paint inside the marker.
      * @param bool $hydrate Whether that markup is the component's initial state.
      *
@@ -128,7 +128,7 @@ class Template extends MagentoTemplate
     public function renderVueComponent(
         string $componentName,
         array $props = [],
-        bool $eager = false,
+        bool|string $eager = false,
         string $serverHtml = '',
         bool $hydrate = false
     ): string {

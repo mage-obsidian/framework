@@ -628,6 +628,17 @@ class DevDiagnosticsTest extends TestCase
         $this->assertSame([], $this->diagnostics->inertHeaderComponents('Vendor_Other', $present));
     }
 
+    public function testTheIslandsMiniCartIsInertUnderTheNativeHeaderButItsPanelIsNot(): void
+    {
+        $this->assertSame(
+            ['components/cart/MiniCart.vue'],
+            $this->diagnostics->inertHeaderComponents('MageObsidian_Checkout', [
+                'components/cart/MiniCart.vue',
+                'components/cart/MiniCartPanel.vue',
+            ])
+        );
+    }
+
     public function testComponentsStillMountedByTheNativeHeaderAreNotFlagged(): void
     {
         $this->assertSame(

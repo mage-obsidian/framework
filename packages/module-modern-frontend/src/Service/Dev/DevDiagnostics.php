@@ -283,6 +283,27 @@ class DevDiagnostics
     }
 
     /**
+     * @param string[] $paths Full paths of tsconfig.typecheck.json files versioned in a theme root.
+     */
+    public function evaluateVersionedTypecheckConfigs(array $paths): CheckResult
+    {
+        if ($paths === []) {
+            return CheckResult::ok('Typecheck config', 'No theme versions its own tsconfig.typecheck.json.');
+        }
+
+        return CheckResult::warn(
+            'Typecheck config',
+            sprintf(
+                '%d theme(s) version a tsconfig.typecheck.json that the engine no longer reads: %s.',
+                count($paths),
+                implode('; ', $paths)
+            ),
+            'The engine generates tsconfig.typecheck.json on every build under .precompiled/<theme>/. '
+                . 'Delete the versioned copy and keep any custom compiler option in the theme tsconfig.json.'
+        );
+    }
+
+    /**
      * @param array<string, mixed> $modesByStore
      * @return array<string, string>
      */

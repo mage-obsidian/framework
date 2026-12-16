@@ -676,4 +676,20 @@ class DevDiagnosticsTest extends TestCase
 
         $this->assertSame('ok', $result->status);
     }
+
+    public function testAVersionedTypecheckConfigWarnsWithItsPathAndTheWayOut(): void
+    {
+        $path = '/magento/app/design/frontend/Agency/shop/tsconfig.typecheck.json';
+
+        $result = $this->diagnostics->evaluateVersionedTypecheckConfigs([$path]);
+
+        $this->assertSame('warn', $result->status);
+        $this->assertStringContainsString($path, $result->message);
+        $this->assertStringContainsString('.precompiled/<theme>/', $result->hint);
+    }
+
+    public function testNoVersionedTypecheckConfigIsHealthy(): void
+    {
+        $this->assertSame('ok', $this->diagnostics->evaluateVersionedTypecheckConfigs([])->status);
+    }
 }

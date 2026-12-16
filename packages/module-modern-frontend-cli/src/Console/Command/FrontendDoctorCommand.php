@@ -58,6 +58,8 @@ class FrontendDoctorCommand extends Command
         'VITE_SERVER_ALLOWED_HOSTS',
     ];
 
+    private const THEME_TYPECHECK_CONFIG = 'tsconfig.typecheck.json';
+
     private const VITE_MANIFEST_PATH = 'vite/package.json';
 
     private const VITE_INSTALLED_ENGINE_PATH = 'vite/node_modules/mage-obsidian/package.json';
@@ -151,6 +153,9 @@ class FrontendDoctorCommand extends Command
             $results[] = $this->diagnostics->evaluateInertHeaderOverrides(
                 $headerModes,
                 $this->findInertHeaderOverrides($config)
+            );
+            $results[] = $this->diagnostics->evaluateVersionedTypecheckConfigs(
+                $this->findVersionedTypecheckConfigs($config)
             );
         }
 
@@ -284,6 +289,27 @@ class FrontendDoctorCommand extends Command
         }
 
         return array_values(array_unique($overrides));
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string[]
+     */
+    private function findVersionedTypecheckConfigs(array $config): array
+    {
+        $found = [];
+        foreach (($config['themes'] ?? []) as $theme) {
+            $src = $theme['src'] ?? null;
+            if (!is_string($src)) {
+                continue;
+            }
+            $path = $src . '/' . self::THEME_TYPECHECK_CONFIG;
+            if ($this->fileDriver->isExists($path)) {
+                $found[] = $path;
+            }
+        }
+
+        return array_values(array_unique($found));
     }
 
     private function evaluateTailwind(): CheckResult

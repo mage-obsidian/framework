@@ -245,6 +245,32 @@ final class FrontendDoctorCommandTest extends TestCase
         $this->assertStringContainsString('No theme override targets a component the native header drops', $display);
     }
 
+    public function testWarnsAboutATypecheckConfigVersionedInAChildTheme(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$theme . '/tsconfig.typecheck.json' => '{}'],
+            [$theme => []],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('version a tsconfig.typecheck.json that the engine no longer reads', $display);
+        $this->assertStringContainsString($theme . '/tsconfig.typecheck.json', $display);
+    }
+
+    public function testStaysSilentWhenNoThemeVersionsATypecheckConfig(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $tester = new CommandTester($this->headerDoctor([], [], [$theme => []], [['src' => $theme]]));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No theme versions its own tsconfig.typecheck.json', $display);
+    }
+
     private function headerDoctor(
         array $headerModes,
         array $extraFiles = [],

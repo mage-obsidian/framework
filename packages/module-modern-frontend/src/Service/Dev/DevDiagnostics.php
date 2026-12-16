@@ -319,7 +319,7 @@ class DevDiagnostics
                 count($paths),
                 implode('; ', $paths)
             ),
-            'Regenerate them with bin/magento mage-obsidian:frontend:critical-css <handle> after every theme build.'
+            'Regenerate them with bin/magento mage-obsidian:frontend:critical-css --handle <handle> after every theme build.'
         );
     }
 

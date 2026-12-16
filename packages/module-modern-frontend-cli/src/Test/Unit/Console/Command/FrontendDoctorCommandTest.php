@@ -293,7 +293,7 @@ final class FrontendDoctorCommandTest extends TestCase
         $this->assertStringContainsString('1 critical CSS file(s) are older than web/generated/css/style.css', $display);
         $this->assertStringContainsString($stale, $display);
         $this->assertStringNotContainsString($fresh, $display);
-        $this->assertStringContainsString('mage-obsidian:frontend:critical-css', $display);
+        $this->assertStringContainsString('mage-obsidian:frontend:critical-css --handle <handle>', $display);
     }
 
     public function testStaysSilentWhenEveryCriticalCssIsNewerThanTheStylesheet(): void

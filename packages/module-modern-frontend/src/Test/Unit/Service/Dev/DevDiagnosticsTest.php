@@ -702,7 +702,7 @@ class DevDiagnosticsTest extends TestCase
         $this->assertSame('warn', $result->status);
         $this->assertSame('Critical CSS freshness', $result->name);
         $this->assertStringContainsString($path, $result->message);
-        $this->assertStringContainsString('mage-obsidian:frontend:critical-css', $result->hint);
+        $this->assertStringContainsString('mage-obsidian:frontend:critical-css --handle <handle>', $result->hint);
     }
 
     public function testFreshCriticalCssIsHealthy(): void

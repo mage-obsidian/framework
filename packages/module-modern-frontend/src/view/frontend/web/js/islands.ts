@@ -23,6 +23,7 @@
  */
 import { componentKey, hydrateAll, IslandStrategy, resolveStrategy } from 'mage-obsidian/runtime/islands.ts';
 import { bindIslandInteraction } from 'mage-obsidian/runtime/islandInteraction.ts';
+import { createFragmentStyleAdopter } from 'mage-obsidian/runtime/fragmentStyleAdopter.ts';
 import { diffHydration, formatMismatch } from 'mage-obsidian/runtime/hydrationDiff.ts';
 import { publishPageConfigs } from 'mage-obsidian/runtime/pageConfig.ts';
 import { announcePageReady, bindPageLifecycle } from 'MageObsidian_ModernFrontend::js/lifecycle';
@@ -99,6 +100,7 @@ function inspect(element: HTMLElement, snapshot: unknown): void {
 }
 
 async function start(): Promise<void> {
+    createFragmentStyleAdopter(document).adoptFromRoot(document);
     publishPageConfigs();
     bindPageLifecycle();
 

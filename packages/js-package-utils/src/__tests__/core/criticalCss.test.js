@@ -59,7 +59,7 @@ describe("extractCritical", () => {
             '<link rel="stylesheet" href="https://x/style.css">' +
             '</head><body><span class="account-auth"></span>' +
             '<span class="cart-count__badge"></span>' +
-            '<button data-appearance-switcher></button></body></html>';
+            "<button data-appearance-switcher></button></body></html>";
 
         const critical = await extractCritical({ html, css });
 

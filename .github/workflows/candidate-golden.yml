@@ -8,7 +8,7 @@ on:
       - 'tools/**'
       - '.github/workflows/candidate-golden.yml'
   push:
-    branches: [master, 'program/**']
+    branches: [master, 'program/**', 'release/**']
   workflow_dispatch:
     inputs:
       candidate_version:
@@ -70,11 +70,33 @@ jobs:
           path: framework
           fetch-depth: 0
 
+      - name: Resolve companion refs
+        id: refs
+        env:
+          INPUT_STOREFRONT_REF: ${{ inputs.storefront_ref }}
+          INPUT_THEME_REF: ${{ inputs.theme_ref }}
+          BRANCH_REF: ${{ github.head_ref || github.ref_name }}
+        run: |
+          resolve_ref() {
+            local explicit="$1" repo="$2" candidate="$3"
+            if [ -n "$explicit" ]; then
+              printf '%s\n' "$explicit"
+              return 0
+            fi
+            if [ -n "$candidate" ] && git ls-remote --exit-code --heads "https://github.com/${repo}.git" "$candidate" >/dev/null 2>&1; then
+              printf '%s\n' "$candidate"
+              return 0
+            fi
+            printf 'master\n'
+          }
+          echo "storefront=$(resolve_ref "$INPUT_STOREFRONT_REF" mage-obsidian/storefront "$BRANCH_REF")" >> "$GITHUB_OUTPUT"
+          echo "theme=$(resolve_ref "$INPUT_THEME_REF" mage-obsidian/theme-default "$BRANCH_REF")" >> "$GITHUB_OUTPUT"
+
       - name: Checkout storefront
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mage-obsidian/storefront
-          ref: ${{ inputs.storefront_ref || 'master' }}
+          ref: ${{ steps.refs.outputs.storefront }}
           path: storefront
           fetch-depth: 0
 
@@ -82,16 +104,9 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: mage-obsidian/theme-default
-          ref: ${{ inputs.theme_ref || 'master' }}
+          ref: ${{ steps.refs.outputs.theme }}
           path: theme-default
           fetch-depth: 0
-
-      - name: Checkout storefront-verification
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          repository: mage-obsidian/storefront-verification
-          ref: master
-          path: storefront-verification
 
       - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
         with:
@@ -272,10 +287,64 @@ jobs:
             curl -sf http://127.0.0.1:8080/ >/dev/null && break
             sleep 1
           done
-          cd "$GITHUB_WORKSPACE/storefront-verification"
-          pnpm install --frozen-lockfile
+          SMOKE_DIR="$RUNNER_TEMP/candidate-smoke"
+          mkdir -p "$SMOKE_DIR"
+          cd "$SMOKE_DIR"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund playwright >/dev/null
           npx playwright install chromium
-          CANDIDATE_SMOKE=1 E2E_BASE_URL=http://127.0.0.1:8080 VERIFY_ALLOW_REMOTE=1 npx playwright test --project=candidate-smoke
+          cat > smoke.mjs <<'JS'
+          import { chromium } from 'playwright';
+
+          const baseUrl = 'http://127.0.0.1:8080';
+          const routes = [
+            { path: '/', requireIslands: true },
+            { path: '/catalogsearch/result/?q=candidate', requireIslands: false },
+            { path: '/checkout/cart/', requireIslands: false },
+          ];
+
+          const browser = await chromium.launch();
+          try {
+            const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+            const page = await context.newPage();
+            const consoleErrors = [];
+            const pageErrors = [];
+            page.on('console', (msg) => {
+              if (msg.type() === 'error') consoleErrors.push(msg.text());
+            });
+            page.on('pageerror', (err) => pageErrors.push(err.message));
+            await page.addInitScript(() => {
+              window.__candidateCspViolations = [];
+              document.addEventListener('securitypolicyviolation', (event) => {
+                window.__candidateCspViolations.push(`${event.violatedDirective}:${event.blockedURI}`);
+              });
+            });
+
+            for (const route of routes) {
+              consoleErrors.length = 0;
+              pageErrors.length = 0;
+              const response = await page.goto(`${baseUrl}${route.path}`, { waitUntil: 'networkidle' });
+              if (!response || response.status() !== 200) {
+                throw new Error(`${route.path} returned ${response ? response.status() : 'no response'}`);
+              }
+              if (route.requireIslands) {
+                const count = await page.locator('[data-mage-island]').count();
+                if (count < 1) {
+                  throw new Error(`${route.path} rendered 0 [data-mage-island] elements`);
+                }
+              }
+              const csp = await page.evaluate(() => window.__candidateCspViolations ?? []);
+              if (pageErrors.length > 0 || consoleErrors.length > 0 || csp.length > 0) {
+                throw new Error(
+                  `${route.path} failed cleanliness check: pageErrors=${JSON.stringify(pageErrors)} consoleErrors=${JSON.stringify(consoleErrors)} csp=${JSON.stringify(csp)}`,
+                );
+              }
+            }
+          } finally {
+            await browser.close();
+          }
+          JS
+          node smoke.mjs
           if [ -f "$STORE/var/log/exception.log" ] && grep -q MageObsidian "$STORE/var/log/exception.log"; then
             grep -m 10 MageObsidian "$STORE/var/log/exception.log" >&2
             exit 1

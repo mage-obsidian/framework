@@ -53,6 +53,8 @@ jobs:
         image: opensearchproject/opensearch:3.1.0
         env:
           discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: 'true'
+          DISABLE_INSTALL_DEMO_CONFIG: 'true'
           plugins.security.disabled: 'true'
           OPENSEARCH_JAVA_OPTS: '-Xms512m -Xmx512m'
         ports:
@@ -219,10 +221,11 @@ jobs:
         run: |
           CANDIDATE_VERSION="${{ steps.verdaccio.outputs.version }}"
           STORE="$RUNNER_TEMP/store"
+          composer config --global audit.block-insecure false || true
+          composer config --global policy.advisories.block false || true
           composer create-project --repository-url=https://repo.mage-os.org/ mage-os/project-community-edition=3.1.0 "$STORE" --no-interaction
           cd "$STORE"
           composer config repositories.candidate artifact "$RUNNER_TEMP/artifacts"
-          composer config --global policy.advisories.block false
           composer require "mage-obsidian/theme-default:${CANDIDATE_VERSION}" --no-interaction
           bin/magento setup:install \
             --base-url=http://127.0.0.1:8080/ \

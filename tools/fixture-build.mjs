@@ -179,6 +179,7 @@ export function runFixtureBuild(options = {}) {
             NODE_ENV: "production",
             MAGE_OBSIDIAN_MAGENTO_ROOT: magentoDir,
             MAGE_OBSIDIAN_BUILD_CONCURRENCY: concurrency,
+            pnpm_config_minimum_release_age_exclude: '["mage-obsidian"]',
         };
 
         runCommand("pnpm", installArgs, viteDir, env);

@@ -150,6 +150,35 @@ describe("settleInteraction", () => {
         expect(clicks).not.toHaveBeenCalled();
     });
 
+    it("activates the control that replaced a summary the mount threw away, once", () => {
+        const root = mountRoot('<details><summary id="old">Estimate</summary></details>');
+        const handlers = handlersSpy();
+        bindIslandInteraction(root, handlers);
+        root.querySelector("#old").click();
+        const trigger = handlers.activate.mock.calls[0][0];
+
+        root.innerHTML = '<details><summary id="fresh">Estimate</summary></details>';
+        const clicks = vi.fn();
+        root.querySelector("#fresh").addEventListener("click", clicks);
+        settleInteraction(root, trigger);
+
+        expect(clicks).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a summary alone when the mount kept it, since the browser already toggled it", () => {
+        const root = mountRoot('<details><summary id="same">Estimate</summary></details>');
+        const handlers = handlersSpy();
+        bindIslandInteraction(root, handlers);
+        root.querySelector("#same").click();
+        const trigger = handlers.activate.mock.calls[0][0];
+        const clicks = vi.fn();
+        root.addEventListener("click", clicks);
+
+        settleInteraction(root, trigger);
+
+        expect(clicks).not.toHaveBeenCalled();
+    });
+
     it("moves focus to the first control when the clicked node is gone", () => {
         const root = mountRoot('<button id="fresh" type="button">New</button>');
         const gone = document.createElement("button");

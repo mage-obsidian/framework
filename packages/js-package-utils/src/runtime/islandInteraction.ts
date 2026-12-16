@@ -8,7 +8,13 @@ export interface InteractionTrigger {
     type: string;
     target: Element | null;
     field: FieldState | null;
+    landmark?: Landmark | null;
     dispose?: () => void;
+}
+
+export interface Landmark {
+    tag: string;
+    index: number;
 }
 
 export interface FieldState {
@@ -41,6 +47,18 @@ function captureField(root: Element, target: Element | null): FieldState | null 
         selectionStart: field.selectionStart ?? null,
         selectionEnd: field.selectionEnd ?? null,
     };
+}
+
+const REPLAYABLE_CONTROL = "summary, button:not([type=submit])";
+
+function landmarkOf(root: Element, target: Element | null): Landmark | null {
+    const control = target?.closest(REPLAYABLE_CONTROL);
+    if (!control || !root.contains(control)) {
+        return null;
+    }
+    const tag = control.tagName.toLowerCase();
+
+    return { tag, index: Array.from(root.querySelectorAll(tag)).indexOf(control) };
 }
 
 function findField(root: Element, state: FieldState): HTMLInputElement | null {
@@ -127,6 +145,7 @@ export function bindIslandInteraction(root: Element, handlers: InteractionHandle
                 type,
                 target,
                 field: captureField(root, target),
+                landmark: landmarkOf(root, target),
             };
             const track = (): void => {
                 trigger.field = captureField(root, null) ?? trigger.field;
@@ -163,6 +182,14 @@ export function settleInteraction(root: Element, trigger: InteractionTrigger | u
             (target as HTMLElement).click();
         }
         return;
+    }
+    const landmark = trigger.landmark;
+    if (trigger.type === "click" && landmark && !(target && root.contains(target))) {
+        const equivalent = root.querySelectorAll<HTMLElement>(landmark.tag)[landmark.index];
+        if (equivalent) {
+            equivalent.click();
+            return;
+        }
     }
     if (!root.contains(root.ownerDocument.activeElement)) {
         focusFirstControl(root);

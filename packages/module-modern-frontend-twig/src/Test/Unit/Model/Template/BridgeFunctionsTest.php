@@ -73,6 +73,44 @@ class BridgeFunctionsTest extends TestCase
         $this->assertSame(['check', 'solid', '24'], $block->lastCall);
     }
 
+    public function testHeroIconForwardsInlineFlagWhenRequested(): void
+    {
+        $block = new class {
+            public array $lastCall = [];
+            public function getHeroIcon(
+                string $name,
+                string $set = 'solid',
+                string $size = '24',
+                string $class = '',
+                bool $inline = false
+            ): string {
+                $this->lastCall = [$name, $set, $size, $class, $inline];
+                return 'svg';
+            }
+        };
+
+        $this->assertSame('svg', $this->bridge->heroIcon($block, 'bars-3', 'outline', '24', 'h-6', true));
+        $this->assertSame(['bars-3', 'outline', '24', 'h-6', true], $block->lastCall);
+
+        $this->assertSame('svg', $this->bridge->heroIcon($block, 'bars-3'));
+        $this->assertSame(['bars-3', 'solid', '24', '', false], $block->lastCall);
+    }
+
+    public function testHeroIconKeepsLegacyBlocksWorkingWithoutInline(): void
+    {
+        $block = new class {
+            public array $lastCall = [];
+            public function getHeroIcon(string $name, string $set = 'solid', string $size = '24', string $class = ''): string
+            {
+                $this->lastCall = [$name, $set, $size, $class];
+                return 'svg';
+            }
+        };
+
+        $this->assertSame('svg', $this->bridge->heroIcon($block, 'check', 'solid', '24', '', false));
+        $this->assertSame(['check', 'solid', '24', ''], $block->lastCall);
+    }
+
     public function testJsonLdDelegatesTypeAndData(): void
     {
         $block = new class {

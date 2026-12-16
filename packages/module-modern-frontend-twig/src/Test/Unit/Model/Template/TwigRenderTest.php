@@ -121,6 +121,34 @@ class TwigRenderTest extends TestCase
         $this->assertStringNotContainsString('data-eager', $output);
     }
 
+    public function testHeroIconForwardsTheInlineFlag(): void
+    {
+        $block = new class {
+            public function getHeroIcon(
+                string $name,
+                string $set = 'solid',
+                string $size = '24',
+                string $class = '',
+                bool $inline = false
+            ): string {
+                return sprintf('<svg data-icon="%s" data-class="%s" data-inline="%d"></svg>', $name, $class, $inline);
+            }
+        };
+        $environment = $this->buildEnvironment([
+            'plain' => "{{ hero_icon('bars-3', 'outline') }}",
+            'inline' => "{{ hero_icon('bars-3', 'outline', '24', 'h-6', true) }}",
+        ]);
+
+        $this->assertSame(
+            '<svg data-icon="bars-3" data-class="" data-inline="0"></svg>',
+            $environment->render('plain', ['block' => $block])
+        );
+        $this->assertSame(
+            '<svg data-icon="bars-3" data-class="h-6" data-inline="1"></svg>',
+            $environment->render('inline', ['block' => $block])
+        );
+    }
+
     public function testAdoptFragmentStylesEmitsTheScriptUnescaped(): void
     {
         $secureRenderer = $this->createMock(SecureHtmlRenderer::class);

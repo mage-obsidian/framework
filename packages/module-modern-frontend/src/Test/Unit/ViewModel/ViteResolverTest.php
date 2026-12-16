@@ -707,6 +707,38 @@ class ViteResolverTest extends TestCase
         $this->assertStringContainsString('24/outline/check.svg#icon"></use>', $svg);
     }
 
+    public function testInlineFlagEmbedsPathsEvenWhenStaticIsSameOrigin(): void
+    {
+        $resolver = $this->buildCdnAwareResolver(
+            'https://shop.example.com/',
+            'https://shop.example.com/static/',
+            'https://shop.example.com/static/version123/frontend/Theme/en_US/'
+        );
+
+        $this->assertFalse($resolver->isStaticCrossOrigin());
+
+        $svg = $resolver->getHeroIcon('check', 'outline', '24', 'h-5 w-5', true);
+        $this->assertStringNotContainsString('<use ', $svg);
+        $this->assertStringContainsString('d="m4.5 12.75 6 6 9-13.5"', $svg);
+        $this->assertStringContainsString('class="h-5 w-5"', $svg);
+        $this->assertStringContainsString('stroke="currentColor"', $svg);
+    }
+
+    public function testInlineFlagDefaultsToSpriteReference(): void
+    {
+        $resolver = $this->buildCdnAwareResolver(
+            'https://shop.example.com/',
+            'https://shop.example.com/static/',
+            'https://shop.example.com/static/version123/frontend/Theme/en_US/'
+        );
+
+        $this->assertSame(
+            $resolver->getHeroIcon('check', 'outline', '24'),
+            $resolver->getHeroIcon('check', 'outline', '24', '', false)
+        );
+        $this->assertStringContainsString('<use ', $resolver->getHeroIcon('check', 'outline', '24'));
+    }
+
     public function testInlinesSvgAndExposesSameOriginBaseWhenBaseStaticUrlIsCrossOrigin(): void
     {
         $resolver = $this->buildCdnAwareResolver(

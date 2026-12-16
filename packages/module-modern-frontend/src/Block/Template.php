@@ -197,6 +197,7 @@ class Template extends MagentoTemplate
      * @param string $iconSet Icon set (solid, outline).
      * @param string $size Icon size (16, 20, 24).
      * @param string $class Classes for the `<svg>`.
+     * @param bool $inline Embed the paths instead of referencing the sprite.
      *
      * @return string
      */
@@ -205,8 +206,9 @@ class Template extends MagentoTemplate
         string $iconSet = 'solid',
         string $size = '24',
         string $class = '',
+        bool $inline = false,
     ): string {
-        return $this->viteResolver->getHeroIcon($iconName, $iconSet, $size, $class);
+        return $this->viteResolver->getHeroIcon($iconName, $iconSet, $size, $class, $inline);
     }
 
     /**

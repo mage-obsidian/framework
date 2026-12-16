@@ -412,6 +412,7 @@ class ViteResolver implements ArgumentInterface
      * @param string $iconSet Icon set (solid, outline).
      * @param string $size Icon size (16, 20, 24).
      * @param string $class Classes for the `<svg>`.
+     * @param bool $inline Embed the paths instead of referencing the sprite.
      *
      * @return string
      */
@@ -420,6 +421,7 @@ class ViteResolver implements ArgumentInterface
         string $iconSet = self::ICON_SET_SOLID,
         string $size = '24',
         string $class = '',
+        bool $inline = false,
     ): string {
         $problem = $this->iconProblem($iconName, $iconSet, $size);
         if ($problem !== null) {
@@ -439,7 +441,7 @@ class ViteResolver implements ArgumentInterface
             ? ''
             : ' class="' . htmlspecialchars($class, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
 
-        if ($this->isStaticCrossOrigin()) {
+        if ($inline || $this->isStaticCrossOrigin()) {
             $inlineBody = $this->resolveInlineIconBody($relativeIcon);
             if ($inlineBody !== null) {
                 return sprintf(

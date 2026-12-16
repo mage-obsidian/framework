@@ -95,10 +95,13 @@ class BridgeFunctions
         string $iconName,
         string $iconSet = 'solid',
         string $size = '24',
-        string $class = ''
+        string $class = '',
+        bool $inline = false
     ): string {
         $this->assertSupports($block, 'getHeroIcon', 'hero_icon');
-        return $block->getHeroIcon($iconName, $iconSet, $size, $class);
+        return $inline
+            ? $block->getHeroIcon($iconName, $iconSet, $size, $class, true)
+            : $block->getHeroIcon($iconName, $iconSet, $size, $class);
     }
 
     /**

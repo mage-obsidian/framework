@@ -140,8 +140,9 @@ class MageObsidianExtension extends AbstractExtension
                     string $name,
                     string $set = 'solid',
                     string $size = '24',
-                    string $class = ''
-                ): string => $this->bridge->heroIcon($this->blockOf($context), $name, $set, $size, $class),
+                    string $class = '',
+                    bool $inline = false
+                ): string => $this->bridge->heroIcon($this->blockOf($context), $name, $set, $size, $class, $inline),
                 $safeHtml
             ),
             new TwigFunction(

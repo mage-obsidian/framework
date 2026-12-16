@@ -67,9 +67,13 @@ class TwigRenderTest extends TestCase
     private function blockStub(): object
     {
         return new class {
-            public function renderVueComponent(string $name, array $props = [], bool $eager = false): string
+            public function renderVueComponent(string $name, array $props = [], bool|string $strategy = false): string
             {
-                return '<div data-island="' . $name . '" data-eager="' . ($eager ? '1' : '0') . '">'
+                $strategyAttribute = is_string($strategy)
+                    ? ' data-strategy="' . $strategy . '"'
+                    : ' data-eager="' . ($strategy ? '1' : '0') . '"';
+
+                return '<div data-island="' . $name . '"' . $strategyAttribute . '>'
                     . json_encode($props) . '</div>';
             }
         };
@@ -103,6 +107,18 @@ class TwigRenderTest extends TestCase
         $output = $environment->render('t', ['block' => $this->blockStub()]);
 
         $this->assertStringContainsString('data-eager="1"', $output);
+    }
+
+    public function testRenderVueForwardsAStringStrategyThroughTheRealExtension(): void
+    {
+        $environment = $this->buildEnvironment(
+            ['t' => "{{ render_vue('Vendor::Card', {}, 'interaction') }}"]
+        );
+
+        $output = $environment->render('t', ['block' => $this->blockStub()]);
+
+        $this->assertStringContainsString('data-island="Vendor::Card" data-strategy="interaction"', $output);
+        $this->assertStringNotContainsString('data-eager', $output);
     }
 
     public function testEscapeUrlFilterDelegatesToMagentoEscaper(): void

@@ -121,6 +121,31 @@ class TwigRenderTest extends TestCase
         $this->assertStringNotContainsString('data-eager', $output);
     }
 
+    public function testAdoptFragmentStylesEmitsTheScriptUnescaped(): void
+    {
+        $secureRenderer = $this->createMock(SecureHtmlRenderer::class);
+        $secureRenderer->expects($this->once())
+            ->method('renderTag')
+            ->with('script', [], $this->stringContains('template[data-mage-obsidian-style]'), false)
+            ->willReturn('<script nonce="abc">adopt()</script>');
+        $policy = $this->createStub(InlineStylePolicy::class);
+
+        $environment = new Environment(new ArrayLoader([
+            't' => '{{ adopt_fragment_styles() }}',
+        ]), ['cache' => false, 'autoescape' => 'html']);
+        $environment->addExtension(new MageObsidianExtension(
+            new BridgeFunctions(),
+            $this->createStub(Escaper::class),
+            new IslandMarkup(),
+            $this->createStub(ViewFileInliner::class),
+            $this->createStub(ScriptTag::class),
+            new StyleTag($secureRenderer, $policy),
+            $this->image()
+        ));
+
+        $this->assertSame('<script nonce="abc">adopt()</script>', $environment->render('t', []));
+    }
+
     public function testEscapeUrlFilterDelegatesToMagentoEscaper(): void
     {
         $environment = $this->buildEnvironment(['t' => '{{ "/p?a=1"|escape_url }}']);

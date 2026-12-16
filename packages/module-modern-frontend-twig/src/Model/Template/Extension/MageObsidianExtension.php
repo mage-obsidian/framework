@@ -187,6 +187,11 @@ class MageObsidianExtension extends AbstractExtension
                 $safeHtml
             ),
             new TwigFunction(
+                'adopt_fragment_styles',
+                fn(): string => $this->styleTag->adoptPending(),
+                ['is_safe' => ['html']]
+            ),
+            new TwigFunction(
                 'inline_view_file',
                 fn(string $fileId): string => $this->viewFileInliner->inline($fileId),
                 ['is_safe' => ['html']]

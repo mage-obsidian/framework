@@ -119,6 +119,44 @@ class StyleTagTest extends TestCase
         $this->assertStringNotContainsString('<b>', $captured);
     }
 
+    public function testAdoptPendingEmitsOneNoncedScriptThroughTheSecureRenderer(): void
+    {
+        $captured = null;
+        $this->secureRenderer->expects($this->once())
+            ->method('renderTag')
+            ->with('script', [], $this->callback(function (string $js) use (&$captured): bool {
+                $captured = $js;
+
+                return true;
+            }), false)
+            ->willReturn('<script nonce="n">…</script>');
+
+        $this->assertSame('<script nonce="n">…</script>', $this->styleTag->adoptPending());
+        $this->assertStringContainsString('template[data-mage-obsidian-style]', $captured);
+        $this->assertStringContainsString('adoptedStyleSheets', $captured);
+        $this->assertStringContainsString('removeChild', $captured);
+        $this->assertStringNotContainsString('</script>', $captured);
+    }
+
+    public function testAdoptPendingLeavesTemplatesInPlaceWhenConstructableSheetsAreMissing(): void
+    {
+        $captured = null;
+        $this->secureRenderer->method('renderTag')
+            ->willReturnCallback(function (string $tag, array $attributes, string $js) use (&$captured): string {
+                $captured = $js;
+
+                return '';
+            });
+
+        $this->styleTag->adoptPending();
+
+        $this->assertMatchesRegularExpression(
+            '/typeof S!=="function"\|\|!\("adoptedStyleSheets" in d\)\)\{return;\}/',
+            $captured
+        );
+        $this->assertLessThan(strpos($captured, 'removeChild'), strpos($captured, 'return;'));
+    }
+
     public function testPerElementRulesFollowThePageToo(): void
     {
         $this->secureRenderer->expects($this->once())

@@ -168,4 +168,19 @@ describe("loadIslandRuntime", () => {
 
         await expect(mountIslandNow(element)).rejects.toThrow(/did not mount/);
     });
+
+    it("prefetches by element through the exported helper", async () => {
+        const { prefetchIsland } = await import("../../view/frontend/web/js/island-runtime.ts");
+        const { default: islandComponents } = await import("mage-obsidian/runtime/islandComponents.ts");
+        const load = vi.fn(async () => ({ default: { render: () => null } }));
+        islandComponents["Vendor_Mod/components/Prefetched"] = load;
+        const element = document.createElement("div");
+        element.dataset.component = "https://shop.test/static/generated/Vendor_Mod/components/Prefetched.js";
+
+        prefetchIsland(element);
+        await settle();
+
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(element.dataset.mageIslandMounted).toBeUndefined();
+    });
 });

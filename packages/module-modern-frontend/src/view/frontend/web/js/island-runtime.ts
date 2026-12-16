@@ -186,3 +186,7 @@ export function mountIslandNow(
 
     return mounting;
 }
+
+export function prefetchIsland(element: HTMLElement): void {
+    createIslandDeps().prefetch?.(element as unknown as IslandElement);
+}

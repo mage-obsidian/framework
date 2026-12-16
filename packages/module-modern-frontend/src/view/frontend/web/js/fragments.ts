@@ -335,6 +335,7 @@ function loadBrowserIslandDeps(): Promise<IslandDiscoverDeps> {
             import('vue'),
             import('MageObsidian_ModernFrontend::js/i18n'),
             import('MageObsidian_ModernFrontend::js/safe-html'),
+            import('MageObsidian_ModernFrontend::js/section-reactivity'),
         ]).then(([{ createApp, createSSRApp }, { default: obsidianI18n }, { default: safeHtml }]) => ({
             resolveComponent: (name: string) => islandComponents[name],
             createApp: (component: unknown, props: Record<string, unknown>, hydrate: boolean) =>

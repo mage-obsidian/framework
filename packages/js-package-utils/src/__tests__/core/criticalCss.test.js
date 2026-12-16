@@ -45,6 +45,31 @@ describe("extractCritical", () => {
         expect(critical).not.toContain(".unused");
     });
 
+    test("keeps :root[data-*] state rules that Beasties cannot see in static HTML", async () => {
+        const css =
+            ".account-auth{display:none}" +
+            ":root[data-appearance] [data-appearance-switcher]{display:inline-flex}" +
+            ':root[data-mo-auth="1"] .account-auth{display:block}' +
+            ':root[data-mo-count-cart="1"] .cart-count__badge:empty{display:inline-flex}' +
+            ':root[data-theme="dark"]{color-scheme:dark}' +
+            ".unused{color:green}" +
+            ".other [data-appearance-switcher]{display:none}";
+        const html =
+            "<!doctype html><html><head>" +
+            '<link rel="stylesheet" href="https://x/style.css">' +
+            '</head><body><span class="account-auth"></span>' +
+            '<span class="cart-count__badge"></span>' +
+            '<button data-appearance-switcher></button></body></html>';
+
+        const critical = await extractCritical({ html, css });
+
+        expect(critical).toContain(":root[data-appearance] [data-appearance-switcher]");
+        expect(critical).toContain(':root[data-mo-auth="1"] .account-auth');
+        expect(critical).toContain(':root[data-mo-count-cart="1"] .cart-count__badge:empty');
+        expect(critical).toContain(':root[data-theme="dark"]');
+        expect(critical).not.toContain(".unused");
+    });
+
     test("starts with @font-face so families resolve before the deferred sheet", async () => {
         const css = '@font-face{font-family:"Hero"}.hero{color:blue}';
         const html =

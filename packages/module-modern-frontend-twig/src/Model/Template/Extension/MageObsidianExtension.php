@@ -121,7 +121,7 @@ class MageObsidianExtension extends AbstractExtension
                     array $context,
                     string $name,
                     array $props = [],
-                    bool $eager = false,
+                    bool|string $eager = false,
                     string $serverHtml = '',
                     bool $hydrate = false
                 ): string => $this->bridge->renderVue($this->blockOf($context), $name, $props, $eager, $serverHtml, $hydrate),
@@ -140,8 +140,9 @@ class MageObsidianExtension extends AbstractExtension
                     string $name,
                     string $set = 'solid',
                     string $size = '24',
-                    string $class = ''
-                ): string => $this->bridge->heroIcon($this->blockOf($context), $name, $set, $size, $class),
+                    string $class = '',
+                    bool $inline = false
+                ): string => $this->bridge->heroIcon($this->blockOf($context), $name, $set, $size, $class, $inline),
                 $safeHtml
             ),
             new TwigFunction(
@@ -185,6 +186,11 @@ class MageObsidianExtension extends AbstractExtension
                     ? $this->styleTag->inline($css, $attributes, true)
                     : $this->styleTag->inline($css, $attributes),
                 $safeHtml
+            ),
+            new TwigFunction(
+                'adopt_fragment_styles',
+                fn(): string => $this->styleTag->adoptPending(),
+                ['is_safe' => ['html']]
             ),
             new TwigFunction(
                 'inline_view_file',

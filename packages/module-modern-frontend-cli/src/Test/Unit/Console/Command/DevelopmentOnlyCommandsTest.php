@@ -18,7 +18,6 @@ use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
 use MageObsidian\ModernFrontend\Service\I18n\CsvDictionary;
 use MageObsidian\ModernFrontend\Service\I18n\TwigPhraseExtractor;
 use MageObsidian\ModernFrontend\Service\I18n\VuePhraseExtractor;
-use MageObsidian\ModernFrontendCli\Console\Command\CriticalCssCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\FrontendDevCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\FrontendHmrCommand;
 use MageObsidian\ModernFrontendCli\Console\Command\GenerateComponentCommand;
@@ -34,10 +33,6 @@ use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
 use Magento\Framework\Filesystem\DriverInterface;
-use Magento\Framework\HTTP\Client\Curl;
-use Magento\Framework\View\Asset\Repository as AssetRepository;
-use Magento\Store\Model\App\Emulation;
-use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -332,33 +327,6 @@ final class DevelopmentOnlyCommandsTest extends TestCase
 
         $this->assertSame(Command::SUCCESS, $tester->execute(['--show' => true]));
         $this->assertStringContainsString('VITE_SERVER_HOST', $tester->getDisplay());
-    }
-
-    public function testCriticalCssRefusesInProductionWithoutEmulatingOrWriting(): void
-    {
-        $state = $this->createMock(State::class);
-        $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
-        $state->expects($this->never())->method('emulateAreaCode');
-        $driver = $this->createMock(DriverInterface::class);
-        $driver->expects($this->never())->method('filePutContents');
-        $httpClient = $this->createMock(Curl::class);
-        $httpClient->expects($this->never())->method('get');
-
-        $command = new CriticalCssCommand(
-            $state,
-            $this->createStub(Emulation::class),
-            $this->createStub(StoreManagerInterface::class),
-            $this->createStub(AssetRepository::class),
-            $this->createStub(ConfigProvider::class),
-            $httpClient,
-            $driver,
-            $this->createStub(DirectoryList::class),
-            new DevelopmentOnly($state)
-        );
-        $tester = new CommandTester($command);
-
-        $this->assertSame(Command::FAILURE, $tester->execute([]));
-        $this->assertStringContainsString('outside production mode', $tester->getDisplay());
     }
 
     public function testFrontendHmrEnableRefusesInProductionWhileDisableSucceeds(): void

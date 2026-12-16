@@ -7,7 +7,10 @@ import {
     componentKey,
     hydrateAll,
     hydrateIsland,
+    isRecognizedStrategy,
     resolveStrategy,
+    sectionHasItems,
+    sectionStrategyName,
     UnknownIslandComponent,
 } from "../../runtime/islands.ts";
 
@@ -555,5 +558,265 @@ describe("only what the build produced can mount", () => {
         } finally {
             warnSpy.mockRestore();
         }
+    });
+});
+
+describe("new strategies", () => {
+    const settle = async () => {
+        for (let turn = 0; turn < 6; turn++) {
+            await Promise.resolve();
+        }
+    };
+
+    it("recognises idle, interaction and section names", () => {
+        expect(resolveStrategy("idle")).toBe("idle");
+        expect(resolveStrategy("interaction")).toBe("interaction");
+        expect(resolveStrategy("section:wishlist")).toBe("section:wishlist");
+        expect(sectionStrategyName("section:last-ordered-items")).toBe("last-ordered-items");
+    });
+
+    it("treats a malformed section strategy as unknown", () => {
+        expect(resolveStrategy("section:")).toBe("visible");
+        expect(resolveStrategy("section:a b")).toBe("visible");
+        expect(sectionStrategyName("section:")).toBeNull();
+        expect(isRecognizedStrategy("section:")).toBe(false);
+        expect(isRecognizedStrategy("interacton")).toBe(false);
+        expect(isRecognizedStrategy(undefined)).toBe(true);
+    });
+
+    it("mounts an idle island only when the browser reports rest", async () => {
+        let rest;
+        const el = island({ component: url("Idle"), strategy: "idle" });
+        const d = deps({ observe: vi.fn(), whenIdle: vi.fn((run) => (rest = run)) });
+
+        hydrateAll([el], d);
+        await settle();
+        expect(d.resolveComponent).not.toHaveBeenCalled();
+
+        rest();
+        await settle();
+
+        expect(d.resolveComponent).toHaveBeenCalledWith(key("Idle"));
+        expect(d.observe).not.toHaveBeenCalled();
+    });
+
+    it("falls back to visibility when the host offers no idle scheduler", () => {
+        const d = deps({ observe: vi.fn() });
+
+        hydrateAll([island({ component: url("Idle"), strategy: "idle" })], d);
+
+        expect(d.observe).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits for the interaction, prefetching earlier without mounting", async () => {
+        let handlers;
+        const el = island({ component: url("Panel"), strategy: "interaction" });
+        const d = deps({
+            observe: vi.fn(),
+            prefetch: vi.fn(),
+            interact: vi.fn((_element, given) => (handlers = given)),
+        });
+
+        hydrateAll([el], d);
+        handlers.prefetch();
+        await settle();
+
+        expect(d.prefetch).toHaveBeenCalledWith(el);
+        expect(d.resolveComponent).not.toHaveBeenCalled();
+
+        handlers.activate({ type: "click" });
+        await settle();
+
+        expect(d.resolveComponent).toHaveBeenCalledWith(key("Panel"));
+        expect(d.observe).not.toHaveBeenCalled();
+    });
+
+    it("hands the trigger back after the island mounts, once", async () => {
+        let handlers;
+        const trigger = { type: "click" };
+        const afterMount = vi.fn();
+        const el = island({ component: url("Panel"), strategy: "interaction" });
+        const d = deps({ interact: vi.fn((_e, given) => (handlers = given)), afterMount });
+
+        hydrateAll([el], d);
+        handlers.activate(trigger);
+        handlers.activate(trigger);
+        await settle();
+
+        expect(afterMount).toHaveBeenCalledTimes(1);
+        expect(afterMount).toHaveBeenCalledWith(el, trigger);
+    });
+
+    it("does not call afterMount when the island fails to mount", async () => {
+        let handlers;
+        const afterMount = vi.fn();
+        const el = island({
+            component: "/static/generated/Unknown/components/Nope.js",
+            strategy: "interaction",
+        });
+        const d = deps({
+            resolveComponent: () => undefined,
+            interact: vi.fn((_e, given) => (handlers = given)),
+            afterMount,
+        });
+
+        hydrateAll([el], d);
+        handlers.activate({ type: "click" });
+        await settle();
+
+        expect(afterMount).not.toHaveBeenCalled();
+    });
+
+    describe("section strategy", () => {
+        function sectionDeps() {
+            const state = { notify: null, stop: vi.fn(), visible: null };
+            const d = deps({
+                watchSection: vi.fn((_name, onContent) => {
+                    state.notify = onContent;
+                    return state.stop;
+                }),
+                observe: vi.fn((_element, onVisible) => (state.visible = onVisible)),
+            });
+            return { state, d };
+        }
+
+        it("does not mount while the section is empty, even when visible", async () => {
+            const { state, d } = sectionDeps();
+            hydrateAll(
+                [island({ component: url("Compare"), strategy: "section:compare-products" })],
+                d,
+            );
+
+            state.notify(false);
+            state.visible();
+            await settle();
+
+            expect(d.watchSection).toHaveBeenCalledWith("compare-products", expect.any(Function));
+            expect(d.resolveComponent).not.toHaveBeenCalled();
+        });
+
+        it("mounts once the section has items and the marker is visible", async () => {
+            const { state, d } = sectionDeps();
+            hydrateAll(
+                [island({ component: url("Compare"), strategy: "section:compare-products" })],
+                d,
+            );
+
+            state.notify(false);
+            state.notify(true);
+            await settle();
+            expect(d.resolveComponent).not.toHaveBeenCalled();
+
+            state.visible();
+            await settle();
+
+            expect(d.resolveComponent).toHaveBeenCalledTimes(1);
+            expect(state.stop).toHaveBeenCalledTimes(1);
+        });
+
+        it("mounts when visibility arrives before the data", async () => {
+            const { state, d } = sectionDeps();
+            hydrateAll(
+                [island({ component: url("Compare"), strategy: "section:compare-products" })],
+                d,
+            );
+
+            state.visible();
+            state.notify(true);
+            await settle();
+
+            expect(d.resolveComponent).toHaveBeenCalledTimes(1);
+        });
+
+        it("mounts only once however often the section notifies", async () => {
+            const { state, d } = sectionDeps();
+            hydrateAll(
+                [island({ component: url("Compare"), strategy: "section:compare-products" })],
+                d,
+            );
+
+            state.visible();
+            state.notify(true);
+            state.notify(true);
+            await settle();
+
+            expect(d.resolveComponent).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    it("warns in developer mode about a strategy it does not know, and mounts when visible", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const d = deps({ observe: vi.fn(), dev: true });
+
+        hydrateAll([island({ component: url("Card"), strategy: "interacton" })], d);
+
+        expect(warn.mock.calls[0][0]).toContain('"interacton"');
+        expect(d.observe).toHaveBeenCalledTimes(1);
+        warn.mockRestore();
+    });
+
+    it("stays quiet about unknown strategies outside developer mode", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        hydrateAll(
+            [island({ component: url("Card"), strategy: "interacton" })],
+            deps({ observe: vi.fn() }),
+        );
+
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it("waits for the runtime and the component together before creating the app", async () => {
+        const order = [];
+        const el = island({ component: KNOWN, strategy: "eager" });
+        const d = deps({
+            runtime: vi.fn(async () => {
+                order.push("runtime");
+            }),
+            createApp: vi.fn(() => {
+                order.push("createApp");
+                return { mount: () => order.push("mount") };
+            }),
+        });
+
+        await hydrateIsland(el, d);
+
+        expect(order).toEqual(["runtime", "createApp", "mount"]);
+    });
+
+    it("never loads the runtime for an island that does not mount", async () => {
+        const runtime = vi.fn();
+        const d = deps({ observe: vi.fn(), runtime });
+
+        hydrateAll([island({ component: KNOWN, strategy: "visible" })], d);
+        await settle();
+
+        expect(runtime).not.toHaveBeenCalled();
+    });
+});
+
+describe("sectionHasItems", () => {
+    it("reads an items array", () => {
+        expect(sectionHasItems({ items: [{}] })).toBe(true);
+        expect(sectionHasItems({ items: [] })).toBe(false);
+    });
+
+    it("reads a counter when there is no item list", () => {
+        expect(sectionHasItems({ count: 3 })).toBe(true);
+        expect(sectionHasItems({ counter: "2" })).toBe(true);
+        expect(sectionHasItems({ summary_count: 0 })).toBe(false);
+    });
+
+    it("reads an availability flag when the section has neither items nor a counter", () => {
+        expect(sectionHasItems({ available: true, paymentToken: { publicHash: "h" } })).toBe(true);
+        expect(sectionHasItems({ available: false })).toBe(false);
+    });
+
+    it("treats a missing or malformed section as empty", () => {
+        expect(sectionHasItems(null)).toBe(false);
+        expect(sectionHasItems(undefined)).toBe(false);
+        expect(sectionHasItems("x")).toBe(false);
+        expect(sectionHasItems({})).toBe(false);
     });
 });

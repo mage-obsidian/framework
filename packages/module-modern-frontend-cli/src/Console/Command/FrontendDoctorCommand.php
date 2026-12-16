@@ -58,6 +58,12 @@ class FrontendDoctorCommand extends Command
         'VITE_SERVER_ALLOWED_HOSTS',
     ];
 
+    private const THEME_TYPECHECK_CONFIG = 'tsconfig.typecheck.json';
+
+    private const THEME_GENERATED_STYLESHEET = 'web/generated/css/style.css';
+
+    private const THEME_CRITICAL_DIRECTORY = 'web/critical';
+
     private const VITE_MANIFEST_PATH = 'vite/package.json';
 
     private const VITE_INSTALLED_ENGINE_PATH = 'vite/node_modules/mage-obsidian/package.json';
@@ -113,6 +119,7 @@ class FrontendDoctorCommand extends Command
 
         $devProbe = $this->probeDevServer($hmrEnabled, $env);
         $cmsDeltaState = $this->cmsDelta->state();
+        $headerModes = $this->resolveHeaderModes();
 
         $results = [
             $this->diagnostics->evaluateMode($mode),
@@ -128,6 +135,7 @@ class FrontendDoctorCommand extends Command
                 $this->findVaryingDimensions()
             ),
             $this->evaluateTailwind(),
+            $this->diagnostics->evaluateHeaderMode($headerModes),
             $this->diagnostics->evaluateCmsDelta(
                 $cmsDeltaState['classes'],
                 $cmsDeltaState['unresolved']
@@ -146,6 +154,14 @@ class FrontendDoctorCommand extends Command
             $results[] = $this->diagnostics->evaluateDrift($this->configManager->detectDrift());
             $results[] = $this->diagnostics->evaluateShadowedConfigs($this->findShadowedConfigs($config));
             $results[] = $this->diagnostics->evaluateIslandHydration($this->findUnhydratedIslands($config));
+            $results[] = $this->diagnostics->evaluateInertHeaderOverrides(
+                $headerModes,
+                $this->findInertHeaderOverrides($config)
+            );
+            $results[] = $this->diagnostics->evaluateVersionedTypecheckConfigs(
+                $this->findVersionedTypecheckConfigs($config)
+            );
+            $results[] = $this->diagnostics->evaluateCriticalCssFreshness($this->findStaleCriticalCss($config));
         }
 
         $this->renderResults($io, $results);
@@ -234,6 +250,109 @@ class FrontendDoctorCommand extends Command
         }
 
         return null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function resolveHeaderModes(): array
+    {
+        $modes = ['default' => $this->scopeConfig->getValue(DevDiagnostics::HEADER_MODE_PATH)];
+        foreach ($this->storeManager->getStores() as $store) {
+            $modes[$store->getCode()] = $this->scopeConfig->getValue(
+                DevDiagnostics::HEADER_MODE_PATH,
+                ScopeInterface::SCOPE_STORE,
+                $store->getCode()
+            );
+        }
+
+        return $modes;
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string[]
+     */
+    private function findInertHeaderOverrides(array $config): array
+    {
+        $overrides = [];
+        foreach (($config['themes'] ?? []) as $theme) {
+            $src = $theme['src'] ?? null;
+            if (!is_string($src)) {
+                continue;
+            }
+            foreach ($this->themeModuleOverrideDirs($src) as $webDir) {
+                $module = basename(dirname($webDir));
+                $present = array_values(array_filter(
+                    DevDiagnostics::HEADER_ISLAND_COMPONENTS[$module] ?? [],
+                    fn (string $relative): bool => $this->fileDriver->isExists($webDir . '/' . $relative)
+                ));
+                foreach ($this->diagnostics->inertHeaderComponents($module, $present) as $relative) {
+                    $overrides[] = $webDir . '/' . $relative;
+                }
+            }
+        }
+
+        return array_values(array_unique($overrides));
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string[]
+     */
+    private function findVersionedTypecheckConfigs(array $config): array
+    {
+        $found = [];
+        foreach (($config['themes'] ?? []) as $theme) {
+            $src = $theme['src'] ?? null;
+            if (!is_string($src)) {
+                continue;
+            }
+            $path = $src . '/' . self::THEME_TYPECHECK_CONFIG;
+            if ($this->fileDriver->isExists($path)) {
+                $found[] = $path;
+            }
+        }
+
+        return array_values(array_unique($found));
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     * @return string[]
+     */
+    private function findStaleCriticalCss(array $config): array
+    {
+        $stale = [];
+        foreach (($config['themes'] ?? []) as $theme) {
+            $src = $theme['src'] ?? null;
+            if (!is_string($src)) {
+                continue;
+            }
+            $stylesheetTime = $this->modificationTime($src . '/' . self::THEME_GENERATED_STYLESHEET);
+            $directory = $src . '/' . self::THEME_CRITICAL_DIRECTORY;
+            if ($stylesheetTime === null || !$this->fileDriver->isDirectory($directory)) {
+                continue;
+            }
+            foreach ($this->fileDriver->readDirectory($directory) as $path) {
+                $time = str_ends_with($path, '.css') ? $this->modificationTime($path) : null;
+                if ($time !== null && $time < $stylesheetTime) {
+                    $stale[] = $path;
+                }
+            }
+        }
+
+        return array_values(array_unique($stale));
+    }
+
+    private function modificationTime(string $path): ?int
+    {
+        if (!$this->fileDriver->isExists($path)) {
+            return null;
+        }
+        $mtime = $this->fileDriver->stat($path)['mtime'] ?? null;
+
+        return is_int($mtime) ? $mtime : null;
     }
 
     private function evaluateTailwind(): CheckResult

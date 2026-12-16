@@ -36,6 +36,8 @@ use Symfony\Component\Console\Tester\CommandTester;
 
 final class FrontendDoctorCommandTest extends TestCase
 {
+    private array $mtimes = [];
+
     protected function setUp(): void
     {
         if (!interface_exists(ConfigManagerInterface::class)) {
@@ -182,6 +184,175 @@ final class FrontendDoctorCommandTest extends TestCase
         $this->assertStringNotContainsString('! WARN', $display);
     }
 
+    public function testWarnsWhenAStoreViewStillRunsTheIslandsHeader(): void
+    {
+        $tester = new CommandTester($this->headerDoctor(['default' => 'native', 'outlet' => 'islands']));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('Header mode', $display);
+        $this->assertStringContainsString('Vue islands header from 4.5 is active in: outlet', $display);
+        $this->assertStringContainsString('config:set mage_obsidian/storefront/header_mode native', $display);
+    }
+
+    public function testStaysSilentAboutTheHeaderWhenEveryStoreViewIsNative(): void
+    {
+        $tester = new CommandTester($this->headerDoctor(['default' => 'native']));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('native HTML header is active in every store view', $display);
+        $this->assertStringNotContainsString('Vue islands header', $display);
+    }
+
+    public function testNamesTheFileOfAChildThemeComponentTheNativeHeaderNoLongerMounts(): void
+    {
+        $webDir = '/magento/app/design/frontend/Agency/shop/MageObsidian_Storefront/web';
+        $component = $webDir . '/components/navigation/PrimaryNav.vue';
+        $tester = new CommandTester($this->headerDoctor(
+            ['default' => 'native'],
+            [$component => '<template></template>'],
+            [
+                '/magento/app/design/frontend/Agency/shop' => ['/magento/app/design/frontend/Agency/shop/MageObsidian_Storefront'],
+                '/magento/app/design/frontend/Agency/shop/MageObsidian_Storefront' => [$webDir],
+                $webDir => [],
+                $webDir . '/components' => [],
+            ],
+            [['src' => '/magento/app/design/frontend/Agency/shop']]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('1 header component override(s) have no effect', $display);
+        $this->assertStringContainsString($component, $display);
+        $this->assertStringContainsString('header_mode to islands', $display);
+    }
+
+    public function testAChildThemeOverrideIsFineWhileTheIslandsHeaderIsActive(): void
+    {
+        $webDir = '/magento/app/design/frontend/Agency/shop/MageObsidian_Storefront/web';
+        $tester = new CommandTester($this->headerDoctor(
+            ['default' => 'islands'],
+            [$webDir . '/components/navigation/PrimaryNav.vue' => '<template></template>'],
+            [
+                '/magento/app/design/frontend/Agency/shop' => ['/magento/app/design/frontend/Agency/shop/MageObsidian_Storefront'],
+                '/magento/app/design/frontend/Agency/shop/MageObsidian_Storefront' => [$webDir],
+                $webDir => [],
+            ],
+            [['src' => '/magento/app/design/frontend/Agency/shop']]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No theme override targets a component the native header drops', $display);
+    }
+
+    public function testWarnsAboutATypecheckConfigVersionedInAChildTheme(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$theme . '/tsconfig.typecheck.json' => '{}'],
+            [$theme => []],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('version a tsconfig.typecheck.json that the engine no longer reads', $display);
+        $this->assertStringContainsString($theme . '/tsconfig.typecheck.json', $display);
+    }
+
+    public function testStaysSilentWhenNoThemeVersionsATypecheckConfig(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $tester = new CommandTester($this->headerDoctor([], [], [$theme => []], [['src' => $theme]]));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No theme versions its own tsconfig.typecheck.json', $display);
+    }
+
+    public function testWarnsAboutCriticalCssOlderThanTheGeneratedStylesheet(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $stale = $theme . '/web/critical/catalog_category_view.css';
+        $fresh = $theme . '/web/critical/cms_index_index.css';
+        $stylesheet = $theme . '/web/generated/css/style.css';
+        $this->mtimes = [$stylesheet => 2000, $stale => 1000, $fresh => 3000];
+
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$stylesheet => '', $stale => '', $fresh => ''],
+            [$theme => [], $theme . '/web/critical' => [$stale, $fresh]],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('1 critical CSS file(s) are older than web/generated/css/style.css', $display);
+        $this->assertStringContainsString($stale, $display);
+        $this->assertStringNotContainsString($fresh, $display);
+        $this->assertStringContainsString('mage-obsidian:frontend:critical-css --handle <handle>', $display);
+    }
+
+    public function testStaysSilentWhenEveryCriticalCssIsNewerThanTheStylesheet(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $critical = $theme . '/web/critical/cms_index_index.css';
+        $stylesheet = $theme . '/web/generated/css/style.css';
+        $this->mtimes = [$stylesheet => 2000, $critical => 2000];
+
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$stylesheet => '', $critical => ''],
+            [$theme => [], $theme . '/web/critical' => [$critical]],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No critical CSS file is older than its theme stylesheet', $display);
+    }
+
+    public function testSkipsCriticalCssFreshnessWhenTheThemeHasNoGeneratedStylesheet(): void
+    {
+        $theme = '/magento/app/design/frontend/Agency/shop';
+        $critical = $theme . '/web/critical/cms_index_index.css';
+        $this->mtimes = [$critical => 1];
+
+        $tester = new CommandTester($this->headerDoctor(
+            [],
+            [$critical => ''],
+            [$theme => [], $theme . '/web/critical' => [$critical]],
+            [['src' => $theme]]
+        ));
+        $tester->execute([]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay()) ?? '';
+
+        $this->assertStringContainsString('No critical CSS file is older than its theme stylesheet', $display);
+    }
+
+    private function headerDoctor(
+        array $headerModes,
+        array $extraFiles = [],
+        array $extraDirs = [],
+        array $themes = []
+    ): FrontendDoctorCommand {
+        $tailwind = $this->createStub(TailwindCli::class);
+        $tailwind->method('isAvailable')->willReturn(true);
+        $tailwind->method('getBinaryPath')->willReturn('/magento/bin/tailwindcss');
+        $tailwind->method('getVersion')->willReturn('4.1.0');
+
+        $files = [
+            '/magento/vite/package.json' => '{"dependencies":{"mage-obsidian":"^4.5.0"}}',
+            '/magento/vite/node_modules/mage-obsidian/package.json' => '{"version":"4.5.0"}',
+            ...$extraFiles,
+        ];
+
+        return $this->doctorCommand($tailwind, $files, $extraDirs, null, null, [], $headerModes, $themes);
+    }
+
     private function healthyDoctorCommand(?string $withdrawDefault, array $withdrawByStore = []): FrontendDoctorCommand
     {
         $tailwind = $this->createStub(TailwindCli::class);
@@ -204,7 +375,9 @@ final class FrontendDoctorCommandTest extends TestCase
         array $dirs,
         ?ModuleCoverageProvider $coverageProvider = null,
         ?string $withdrawDefault = null,
-        array $withdrawByStore = []
+        array $withdrawByStore = [],
+        array $headerModes = [],
+        array $themes = []
     ): FrontendDoctorCommand {
         $state = $this->createStub(State::class);
         $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
@@ -217,7 +390,7 @@ final class FrontendDoctorCommandTest extends TestCase
         $configManager->method('get')->willReturn([
             'schema_version' => ConfigInterface::SCHEMA_VERSION,
             'modules' => [],
-            'themes' => [],
+            'themes' => $themes,
         ]);
         $configManager->method('detectDrift')->willReturn([
             'modules' => ['added' => [], 'removed' => [], 'changed' => []],
@@ -237,6 +410,10 @@ final class FrontendDoctorCommandTest extends TestCase
         $driver->method('readDirectory')->willReturnCallback(
             static fn (string $path): array => $dirs[$path] ?? []
         );
+        $mtimes = $this->mtimes;
+        $driver->method('stat')->willReturnCallback(
+            static fn (string $path): array => isset($mtimes[$path]) ? ['mtime' => $mtimes[$path]] : []
+        );
         $driver->method('fileGetContents')->willReturnCallback(
             static fn (string $path): string => $files[$path] ?? ''
         );
@@ -250,8 +427,13 @@ final class FrontendDoctorCommandTest extends TestCase
         $scopeConfig->method('getValue')->willReturnCallback(
             static function (string $path, ?string $scope = null, ?string $code = null) use (
                 $withdrawDefault,
-                $withdrawByStore
+                $withdrawByStore,
+                $headerModes
             ): ?string {
+                if ($path === DevDiagnostics::HEADER_MODE_PATH) {
+                    return $headerModes[$code ?? 'default'] ?? null;
+                }
+
                 if ($path === DevDiagnostics::WITHDRAW_INCOMPLETABLE_METHODS_PATH) {
                     return $code === null ? $withdrawDefault : ($withdrawByStore[$code] ?? $withdrawDefault);
                 }
@@ -261,7 +443,7 @@ final class FrontendDoctorCommandTest extends TestCase
         );
 
         $stores = [];
-        foreach (array_keys($withdrawByStore) as $code) {
+        foreach (array_unique([...array_keys($withdrawByStore), ...array_diff(array_keys($headerModes), ['default'])]) as $code) {
             $store = $this->createStub(Store::class);
             $store->method('getCode')->willReturn($code);
             $stores[] = $store;

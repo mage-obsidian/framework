@@ -67,9 +67,13 @@ class TwigRenderTest extends TestCase
     private function blockStub(): object
     {
         return new class {
-            public function renderVueComponent(string $name, array $props = [], bool $eager = false): string
+            public function renderVueComponent(string $name, array $props = [], bool|string $strategy = false): string
             {
-                return '<div data-island="' . $name . '" data-eager="' . ($eager ? '1' : '0') . '">'
+                $strategyAttribute = is_string($strategy)
+                    ? ' data-strategy="' . $strategy . '"'
+                    : ' data-eager="' . ($strategy ? '1' : '0') . '"';
+
+                return '<div data-island="' . $name . '"' . $strategyAttribute . '>'
                     . json_encode($props) . '</div>';
             }
         };
@@ -103,6 +107,71 @@ class TwigRenderTest extends TestCase
         $output = $environment->render('t', ['block' => $this->blockStub()]);
 
         $this->assertStringContainsString('data-eager="1"', $output);
+    }
+
+    public function testRenderVueForwardsAStringStrategyThroughTheRealExtension(): void
+    {
+        $environment = $this->buildEnvironment(
+            ['t' => "{{ render_vue('Vendor::Card', {}, 'interaction') }}"]
+        );
+
+        $output = $environment->render('t', ['block' => $this->blockStub()]);
+
+        $this->assertStringContainsString('data-island="Vendor::Card" data-strategy="interaction"', $output);
+        $this->assertStringNotContainsString('data-eager', $output);
+    }
+
+    public function testHeroIconForwardsTheInlineFlag(): void
+    {
+        $block = new class {
+            public function getHeroIcon(
+                string $name,
+                string $set = 'solid',
+                string $size = '24',
+                string $class = '',
+                bool $inline = false
+            ): string {
+                return sprintf('<svg data-icon="%s" data-class="%s" data-inline="%d"></svg>', $name, $class, $inline);
+            }
+        };
+        $environment = $this->buildEnvironment([
+            'plain' => "{{ hero_icon('bars-3', 'outline') }}",
+            'inline' => "{{ hero_icon('bars-3', 'outline', '24', 'h-6', true) }}",
+        ]);
+
+        $this->assertSame(
+            '<svg data-icon="bars-3" data-class="" data-inline="0"></svg>',
+            $environment->render('plain', ['block' => $block])
+        );
+        $this->assertSame(
+            '<svg data-icon="bars-3" data-class="h-6" data-inline="1"></svg>',
+            $environment->render('inline', ['block' => $block])
+        );
+    }
+
+    public function testAdoptFragmentStylesEmitsTheScriptUnescaped(): void
+    {
+        $secureRenderer = $this->createMock(SecureHtmlRenderer::class);
+        $secureRenderer->expects($this->once())
+            ->method('renderTag')
+            ->with('script', [], $this->stringContains('template[data-mage-obsidian-style]'), false)
+            ->willReturn('<script nonce="abc">adopt()</script>');
+        $policy = $this->createStub(InlineStylePolicy::class);
+
+        $environment = new Environment(new ArrayLoader([
+            't' => '{{ adopt_fragment_styles() }}',
+        ]), ['cache' => false, 'autoescape' => 'html']);
+        $environment->addExtension(new MageObsidianExtension(
+            new BridgeFunctions(),
+            $this->createStub(Escaper::class),
+            new IslandMarkup(),
+            $this->createStub(ViewFileInliner::class),
+            $this->createStub(ScriptTag::class),
+            new StyleTag($secureRenderer, $policy),
+            $this->image()
+        ));
+
+        $this->assertSame('<script nonce="abc">adopt()</script>', $environment->render('t', []));
     }
 
     public function testEscapeUrlFilterDelegatesToMagentoEscaper(): void

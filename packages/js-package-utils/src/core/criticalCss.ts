@@ -17,10 +17,12 @@ type BeastiesCtor = new (options?: {
     inlineFonts?: boolean;
     preloadFonts?: boolean;
     logLevel?: string;
+    allowRules?: (string | RegExp)[];
 }) => { process(html: string): Promise<string> };
 
 const BeastiesClass = Beasties as unknown as BeastiesCtor;
 
+const ROOT_STATE_SELECTOR_RE = /^:root\[data-/;
 const FONT_FACE_RE = /@font-face\s*\{[^}]*\}/g;
 const STYLE_RE = /<style[^>]*>([\s\S]*?)<\/style>/i;
 const SHEET_LINK_RE = /<link\b[^>]*\bhref="[^"]*\.css"[^>]*>/i;
@@ -121,6 +123,7 @@ export async function extractCritical({ html, css }: ExtractCriticalOptions): Pr
             inlineFonts: false,
             preloadFonts: false,
             logLevel: "silent",
+            allowRules: [ROOT_STATE_SELECTOR_RE],
         });
         const processed = await beasties.process(wired);
         const match = processed.match(STYLE_RE);

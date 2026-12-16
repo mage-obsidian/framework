@@ -31,7 +31,7 @@ class BridgeFunctions
      * @param object $block
      * @param string $componentName
      * @param array $props
-     * @param bool $eager Mount immediately instead of on viewport entry (above-the-fold).
+     * @param bool|string $eager Mount immediately instead of on viewport entry, or name a strategy.
      * @param string $serverHtml Server-rendered markup to paint inside the marker.
      * @param bool $hydrate Whether that markup is the component's initial state.
      *
@@ -41,7 +41,7 @@ class BridgeFunctions
         object $block,
         string $componentName,
         array $props = [],
-        bool $eager = false,
+        bool|string $eager = false,
         string $serverHtml = '',
         bool $hydrate = false
     ): string {
@@ -95,10 +95,13 @@ class BridgeFunctions
         string $iconName,
         string $iconSet = 'solid',
         string $size = '24',
-        string $class = ''
+        string $class = '',
+        bool $inline = false
     ): string {
         $this->assertSupports($block, 'getHeroIcon', 'hero_icon');
-        return $block->getHeroIcon($iconName, $iconSet, $size, $class);
+        return $inline
+            ? $block->getHeroIcon($iconName, $iconSet, $size, $class, true)
+            : $block->getHeroIcon($iconName, $iconSet, $size, $class);
     }
 
     /**

@@ -73,6 +73,44 @@ class BridgeFunctionsTest extends TestCase
         $this->assertSame(['check', 'solid', '24'], $block->lastCall);
     }
 
+    public function testHeroIconForwardsInlineFlagWhenRequested(): void
+    {
+        $block = new class {
+            public array $lastCall = [];
+            public function getHeroIcon(
+                string $name,
+                string $set = 'solid',
+                string $size = '24',
+                string $class = '',
+                bool $inline = false
+            ): string {
+                $this->lastCall = [$name, $set, $size, $class, $inline];
+                return 'svg';
+            }
+        };
+
+        $this->assertSame('svg', $this->bridge->heroIcon($block, 'bars-3', 'outline', '24', 'h-6', true));
+        $this->assertSame(['bars-3', 'outline', '24', 'h-6', true], $block->lastCall);
+
+        $this->assertSame('svg', $this->bridge->heroIcon($block, 'bars-3'));
+        $this->assertSame(['bars-3', 'solid', '24', '', false], $block->lastCall);
+    }
+
+    public function testHeroIconKeepsLegacyBlocksWorkingWithoutInline(): void
+    {
+        $block = new class {
+            public array $lastCall = [];
+            public function getHeroIcon(string $name, string $set = 'solid', string $size = '24', string $class = ''): string
+            {
+                $this->lastCall = [$name, $set, $size, $class];
+                return 'svg';
+            }
+        };
+
+        $this->assertSame('svg', $this->bridge->heroIcon($block, 'check', 'solid', '24', '', false));
+        $this->assertSame(['check', 'solid', '24', ''], $block->lastCall);
+    }
+
     public function testJsonLdDelegatesTypeAndData(): void
     {
         $block = new class {
@@ -126,6 +164,27 @@ class BridgeFunctionsTest extends TestCase
         $this->assertSame('/static/lib/vue.js', $this->bridge->viteUrl($block, 'lib/vue.js'));
         $this->assertSame('/static/components/Vendor::Card', $this->bridge->componentPath($block, 'Vendor::Card'));
         $this->assertSame('/view/logo.svg', $this->bridge->viewFileUrl($block, 'logo.svg'));
+    }
+
+    public function testRenderVueForwardsABooleanOrAStrategyName(): void
+    {
+        $block = new class {
+            public array $strategies = [];
+            public function renderVueComponent(
+                string $name,
+                array $props = [],
+                bool|string $eager = false
+            ): string {
+                $this->strategies[] = $eager;
+                return '';
+            }
+        };
+
+        $this->bridge->renderVue($block, 'Vendor::Card', [], true);
+        $this->bridge->renderVue($block, 'Vendor::Card', [], 'interaction');
+        $this->bridge->renderVue($block, 'Vendor::Card', eager: 'section:wishlist');
+
+        $this->assertSame([true, 'interaction', 'section:wishlist'], $block->strategies);
     }
 
     public function testRenderVueThrowsActionableErrorOnUnsupportedBlock(): void

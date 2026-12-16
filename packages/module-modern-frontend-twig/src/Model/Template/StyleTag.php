@@ -34,6 +34,8 @@ class StyleTag
 
     private const string ADOPT = '(function(d,c,a){var S=window.CSSStyleSheet;try{if(typeof S==="function"&&"adoptedStyleSheets" in d){var s=new S();s.replaceSync(c);d.adoptedStyleSheets=Array.prototype.slice.call(d.adoptedStyleSheets).concat([s]);return;}}catch(e){}var t=d.createElement("style");for(var k in a){t.setAttribute(k,a[k]);}t.appendChild(d.createTextNode(c));(d.head||d.documentElement).appendChild(t);})(document,%s,%s);';
 
+    private const string ADOPT_PENDING = '(function(d){var S=window.CSSStyleSheet;if(typeof S!=="function"||!("adoptedStyleSheets" in d)){return;}var n=d.querySelectorAll("template[data-mage-obsidian-style]");if(!n.length){return;}var l=Array.prototype.slice.call(d.adoptedStyleSheets),k={};for(var i=0;i<n.length;i++){var c=n[i].getAttribute("data-mage-obsidian-style");if(c&&c.trim()&&!k[c]){try{var s=new S();s.replaceSync(c);l.push(s);k[c]=1;}catch(e){continue;}}n[i].parentNode.removeChild(n[i]);}d.adoptedStyleSheets=l;})(document);';
+
     private int $esiDepth = 0;
 
     /**
@@ -119,6 +121,11 @@ class StyleTag
         }
 
         return $this->secureRenderer->renderTag('style', $attributes, $css, false);
+    }
+
+    public function adoptPending(): string
+    {
+        return $this->secureRenderer->renderTag('script', [], self::ADOPT_PENDING, false);
     }
 
     private function isEsi(bool $explicit): bool

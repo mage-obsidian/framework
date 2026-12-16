@@ -30,9 +30,32 @@ const READY_FLAG = "mageIslandReady";
 export const IslandStrategy = {
     Eager: "eager",
     Visible: "visible",
+    Idle: "idle",
+    Interaction: "interaction",
 } as const;
 
-export type IslandStrategy = (typeof IslandStrategy)[keyof typeof IslandStrategy];
+export type IslandStrategy =
+    (typeof IslandStrategy)[keyof typeof IslandStrategy] | `section:${string}`;
+
+const SECTION_PREFIX = "section:";
+
+const PLAIN_STRATEGIES: readonly string[] = Object.values(IslandStrategy);
+
+export function sectionStrategyName(value: string | undefined): string | null {
+    if (value === undefined || !value.startsWith(SECTION_PREFIX)) {
+        return null;
+    }
+    const name = value.slice(SECTION_PREFIX.length);
+    return /^[a-z0-9_-]+$/i.test(name) ? name : null;
+}
+
+export function isRecognizedStrategy(value: string | undefined): boolean {
+    return (
+        value === undefined ||
+        PLAIN_STRATEGIES.includes(value) ||
+        sectionStrategyName(value) !== null
+    );
+}
 
 const GENERATED_SEGMENTS = ["/generated/", "/vite_generated/"];
 
@@ -55,9 +78,28 @@ export function componentKey(source: string): string | null {
 }
 
 export function resolveStrategy(value: string | undefined): IslandStrategy {
-    return value === IslandStrategy.Eager || value === IslandStrategy.Visible
-        ? value
-        : IslandStrategy.Visible;
+    if (value !== undefined && PLAIN_STRATEGIES.includes(value)) {
+        return value as IslandStrategy;
+    }
+    if (sectionStrategyName(value) !== null) {
+        return value as IslandStrategy;
+    }
+    return IslandStrategy.Visible;
+}
+
+export function sectionHasItems(data: unknown): boolean {
+    if (data === null || typeof data !== "object") {
+        return false;
+    }
+    const record = data as Record<string, unknown>;
+    if (Array.isArray(record.items)) {
+        return record.items.length > 0;
+    }
+    if (typeof record.available === "boolean") {
+        return record.available;
+    }
+    const count = Number(record.count ?? record.counter ?? record.summary_count ?? 0);
+    return Number.isFinite(count) && count > 0;
 }
 
 export class UnknownIslandComponent extends Error {
@@ -104,10 +146,21 @@ interface HydrateDeps {
     announce?(phase: MutationPhase, detail: IslandAnnouncement): void;
     now?(): number;
     dev?: boolean;
+    runtime?(): Promise<unknown>;
+    prefetch?(element: IslandElement): void;
+}
+
+export interface InteractionHandlers {
+    prefetch(): void;
+    activate(trigger: unknown): void;
 }
 
 interface DiscoverDeps extends HydrateDeps {
     observe(element: IslandElement, onVisible: () => void): void;
+    whenIdle?(run: () => void): void;
+    interact?(element: IslandElement, handlers: InteractionHandlers): void;
+    watchSection?(name: string, onContent: (hasItems: boolean) => void): () => void;
+    afterMount?(element: IslandElement, trigger: unknown): void;
 }
 
 function warnMountFailure(
@@ -167,7 +220,7 @@ export async function hydrateIsland(
 
     let app: AppLike;
     try {
-        const module = await load();
+        const [module] = await Promise.all([load(), deps.runtime?.()]);
         const component = module.default ?? module;
         const props = element.dataset.props ? JSON.parse(element.dataset.props) : {};
 
@@ -206,21 +259,69 @@ export async function hydrateIsland(
 }
 
 export function hydrateAll(elements: Iterable<IslandElement>, deps: DiscoverDeps): void {
-    const mountSafely = (element: IslandElement): void => {
-        void hydrateIsland(element, deps).catch(() => undefined);
+    const mountSafely = (element: IslandElement, trigger?: unknown): Promise<void> =>
+        hydrateIsland(element, deps).then(
+            (app) => {
+                if (app !== undefined) {
+                    deps.afterMount?.(element, trigger);
+                }
+            },
+            () => undefined,
+        );
+
+    const observeThenMount = (
+        element: IslandElement,
+        onVisible = () => void mountSafely(element),
+    ) => {
+        try {
+            deps.observe(element, onVisible);
+        } catch (error) {
+            warnMountFailure(deps, element.dataset.component ?? "", error, element);
+        }
     };
 
     for (const element of elements) {
-        if (resolveStrategy(element.dataset.strategy) === IslandStrategy.Eager) {
-            mountSafely(element);
+        const declared = element.dataset.strategy;
+        if (deps.dev && !isRecognizedStrategy(declared)) {
+            console.warn(
+                `[MageObsidian] Unrecognized island strategy "${declared}" on "${element.dataset.component ?? ""}"; it will mount when visible.`,
+                element,
+            );
+        }
+        const strategy = resolveStrategy(declared);
+        const section = sectionStrategyName(strategy);
+
+        if (strategy === IslandStrategy.Eager) {
+            void mountSafely(element);
+        } else if (strategy === IslandStrategy.Idle && deps.whenIdle) {
+            deps.whenIdle(() => void mountSafely(element));
+        } else if (strategy === IslandStrategy.Interaction && deps.interact) {
+            deps.interact(element, {
+                prefetch: () => deps.prefetch?.(element),
+                activate: (trigger) => void mountSafely(element, trigger),
+            });
+        } else if (section !== null && deps.watchSection) {
+            let visible = false;
+            let hasItems = false;
+            let started = false;
+            const start = (): void => {
+                if (started || !visible || !hasItems) {
+                    return;
+                }
+                started = true;
+                stop();
+                void mountSafely(element);
+            };
+            const stop = deps.watchSection(section, (present) => {
+                hasItems = present;
+                start();
+            });
+            observeThenMount(element, () => {
+                visible = true;
+                start();
+            });
         } else {
-            try {
-                deps.observe(element, () => {
-                    mountSafely(element);
-                });
-            } catch (error) {
-                warnMountFailure(deps, element.dataset.component ?? "", error, element);
-            }
+            observeThenMount(element);
         }
     }
 }

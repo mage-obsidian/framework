@@ -95,6 +95,9 @@ export function sectionHasItems(data: unknown): boolean {
     if (Array.isArray(record.items)) {
         return record.items.length > 0;
     }
+    if (typeof record.available === "boolean") {
+        return record.available;
+    }
     const count = Number(record.count ?? record.counter ?? record.summary_count ?? 0);
     return Number.isFinite(count) && count > 0;
 }

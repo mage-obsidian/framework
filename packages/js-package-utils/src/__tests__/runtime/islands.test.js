@@ -808,6 +808,11 @@ describe("sectionHasItems", () => {
         expect(sectionHasItems({ summary_count: 0 })).toBe(false);
     });
 
+    it("reads an availability flag when the section has neither items nor a counter", () => {
+        expect(sectionHasItems({ available: true, paymentToken: { publicHash: "h" } })).toBe(true);
+        expect(sectionHasItems({ available: false })).toBe(false);
+    });
+
     it("treats a missing or malformed section as empty", () => {
         expect(sectionHasItems(null)).toBe(false);
         expect(sectionHasItems(undefined)).toBe(false);

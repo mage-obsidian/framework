@@ -148,6 +148,7 @@ async function start(): Promise<void> {
             import('vue'),
             import('MageObsidian_ModernFrontend::js/i18n'),
             import('MageObsidian_ModernFrontend::js/safe-html'),
+            import('MageObsidian_ModernFrontend::js/section-reactivity'),
         ]);
 
     const devMode = isDevRuntime();

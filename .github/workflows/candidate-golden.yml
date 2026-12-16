@@ -232,7 +232,7 @@ jobs:
             --admin-firstname=Admin --admin-lastname=User --admin-email=admin@example.com \
             --admin-user=admin --admin-password=Password123! \
             --search-engine=opensearch --opensearch-host=127.0.0.1 --opensearch-port=9200 \
-            --use-rewrites=0 --cleanup-database --no-interaction
+            --use-rewrites=1 --cleanup-database --no-interaction
           mkdir -p app/design/frontend/Candidate/child/etc app/design/frontend/Candidate/child/web/css
           cat > app/design/frontend/Candidate/child/registration.php <<'PHP'
           <?php
@@ -282,13 +282,31 @@ jobs:
           TID=$(mysql -h127.0.0.1 -uroot -proot magento -N -e "SELECT theme_id FROM theme WHERE code='Candidate/child' AND area='frontend' LIMIT 1;")
           mysql -h127.0.0.1 -uroot -proot magento -e "INSERT INTO core_config_data (scope,scope_id,path,value) VALUES ('default',0,'design/theme/theme_id','$TID') ON DUPLICATE KEY UPDATE value='$TID';"
           bin/magento cache:flush
-          php -S 127.0.0.1:8080 -t pub pub/router.php >/tmp/php-server.log 2>&1 &
+          PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8080 -t pub phpserver/router.php >"$RUNNER_TEMP/php-server.log" 2>&1 &
           SERVER_PID=$!
-          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          dump_logs() {
+            kill "$SERVER_PID" 2>/dev/null || true
+            if [ "${1:-0}" != "0" ]; then
+              echo "=== php-server.log ===" >&2
+              tail -n 60 "$RUNNER_TEMP/php-server.log" >&2 || true
+              echo "=== var/log/exception.log ===" >&2
+              tail -n 60 "$STORE/var/log/exception.log" >&2 || true
+            fi
+          }
+          trap 'rc=$?; dump_logs "$rc"' EXIT
+          READY=0
           for _ in $(seq 1 30); do
-            curl -sf http://127.0.0.1:8080/ >/dev/null && break
+            if curl -sf http://127.0.0.1:8080/ >/dev/null; then
+              READY=1
+              break
+            fi
             sleep 1
           done
+          if [ "$READY" != "1" ]; then
+            echo "Storefront server did not return 200 within 30s" >&2
+            curl -i -s http://127.0.0.1:8080/ | head -n 40 >&2 || true
+            exit 1
+          fi
           SMOKE_DIR="$RUNNER_TEMP/candidate-smoke"
           mkdir -p "$SMOKE_DIR"
           cd "$SMOKE_DIR"

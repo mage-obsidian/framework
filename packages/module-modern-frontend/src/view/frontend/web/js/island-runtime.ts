@@ -187,6 +187,21 @@ export function mountIslandNow(
     return mounting;
 }
 
+export function activateInteractionIsland(
+    element: HTMLElement,
+    trigger: unknown,
+    overrides: Partial<IslandDiscoverDeps> = {},
+): Promise<void> {
+    return hydrateIsland(element, createIslandDeps(overrides)).then(
+        (app) => {
+            if (app !== undefined) {
+                settleInteraction(element, trigger as InteractionTrigger | undefined);
+            }
+        },
+        () => undefined,
+    );
+}
+
 export function prefetchIsland(element: HTMLElement): void {
     createIslandDeps().prefetch?.(element as unknown as IslandElement);
 }

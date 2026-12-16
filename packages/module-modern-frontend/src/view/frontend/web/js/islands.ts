@@ -21,10 +21,10 @@
  * `createSSRApp` would also fall back to a full mount on an empty container, but
  * warns each time it does, which buries the warnings that matter.
  */
-import { componentKey, hydrateAll } from 'mage-obsidian/runtime/islands.ts';
+import { componentKey, hydrateAll, IslandStrategy, resolveStrategy } from 'mage-obsidian/runtime/islands.ts';
+import { bindIslandInteraction } from 'mage-obsidian/runtime/islandInteraction.ts';
 import { diffHydration, formatMismatch } from 'mage-obsidian/runtime/hydrationDiff.ts';
 import { publishPageConfigs } from 'mage-obsidian/runtime/pageConfig.ts';
-import { createIslandDeps } from 'MageObsidian_ModernFrontend::js/island-runtime';
 import { announcePageReady, bindPageLifecycle } from 'MageObsidian_ModernFrontend::js/lifecycle';
 
 // Values the server cannot predict (a generated id, a locale-formatted number)
@@ -109,15 +109,32 @@ async function start(): Promise<void> {
     }
 
     const devMode = isDevRuntime();
+    const overrides = {
+        dev: devMode,
+        snapshot: devMode ? takeSnapshot : undefined,
+        onMounted: devMode ? inspect : undefined,
+    };
+    const loadRuntime = () => import('MageObsidian_ModernFrontend::js/island-runtime');
 
-    hydrateAll(
-        markers,
-        createIslandDeps({
-            dev: devMode,
-            snapshot: devMode ? takeSnapshot : undefined,
-            onMounted: devMode ? inspect : undefined,
-        }),
-    );
+    const immediate: HTMLElement[] = [];
+    for (const marker of markers) {
+        if (resolveStrategy(marker.dataset.strategy) !== IslandStrategy.Interaction) {
+            immediate.push(marker);
+            continue;
+        }
+        bindIslandInteraction(marker, {
+            prefetch: () => void loadRuntime().then(({ prefetchIsland }) => prefetchIsland(marker)),
+            activate: (trigger) =>
+                void loadRuntime().then(({ activateInteractionIsland }) =>
+                    activateInteractionIsland(marker, trigger, overrides),
+                ),
+        });
+    }
+
+    if (immediate.length > 0) {
+        const { createIslandDeps } = await loadRuntime();
+        hydrateAll(immediate, createIslandDeps(overrides));
+    }
 }
 
 if (document.readyState === 'loading') {
@@ -125,10 +142,3 @@ if (document.readyState === 'loading') {
 } else {
     void start();
 }
-
-export {
-    mountIslands,
-    swapRegion,
-    createFragmentStyleAdopter,
-    adoptFragmentStyles,
-} from 'MageObsidian_ModernFrontend::js/fragments';

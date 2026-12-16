@@ -121,7 +121,7 @@ class MageObsidianExtension extends AbstractExtension
                     array $context,
                     string $name,
                     array $props = [],
-                    bool $eager = false,
+                    bool|string $eager = false,
                     string $serverHtml = '',
                     bool $hydrate = false
                 ): string => $this->bridge->renderVue($this->blockOf($context), $name, $props, $eager, $serverHtml, $hydrate),

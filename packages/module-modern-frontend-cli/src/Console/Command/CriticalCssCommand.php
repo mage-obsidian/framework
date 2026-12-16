@@ -20,7 +20,6 @@ use Magento\Framework\View\Asset\Repository as AssetRepository;
 use Magento\Store\Model\App\Emulation;
 use Magento\Store\Model\StoreManagerInterface;
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
-use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
 use MageObsidian\ModernFrontendCli\Utils\CustomSymfonyStyle;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -67,8 +66,7 @@ class CriticalCssCommand extends Command
         private readonly ConfigProvider $configProvider,
         private readonly Curl $httpClient,
         private readonly DriverInterface $fileDriver,
-        private readonly DirectoryList $directoryList,
-        private readonly DevelopmentOnly $developmentOnly
+        private readonly DirectoryList $directoryList
     ) {
         parent::__construct();
     }
@@ -130,10 +128,6 @@ class CriticalCssCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        if ($this->developmentOnly->refuses($output)) {
-            return Command::FAILURE;
-        }
-
         $io = new CustomSymfonyStyle($input, $output);
         $handle = strtolower(trim((string)$input->getOption(self::OPTION_HANDLE)));
         if ($handle === '' || preg_match('/[^a-z0-9_]/', $handle)) {

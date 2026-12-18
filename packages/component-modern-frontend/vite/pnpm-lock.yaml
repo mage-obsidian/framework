@@ -39,7 +39,7 @@ importers:
         version: 3.0.4(typescript@5.9.3)(vue@3.5.43(typescript@5.9.3))
       tailwindcss:
         specifier: ^4.3.1
-        version: 4.3.1
+        version: 4.3.5
       vite:
         specifier: ^8.4.2
         version: 8.4.2(esbuild@0.28.1)(jiti@2.7.0)
@@ -931,6 +931,9 @@ packages:
   tailwindcss@4.3.1:
     resolution: {integrity: sha512-hk+TB1m+K8CYNrP6rjQaq/Y+4Zylwpa87mLYBKCunwnnQ9p+fHb7kmSfGqyEJoxF/O6CDyABWVFEafNSYKll+Q==}
 
+  tailwindcss@4.3.5:
+    resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
+
   tapable@2.3.3:
     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
     engines: {node: '>=6'}
@@ -1721,6 +1724,8 @@ snapshots:
       copy-anything: 4.0.5
 
   tailwindcss@4.3.1: {}
+
+  tailwindcss@4.3.5: {}
 
   tapable@2.3.3: {}
 

@@ -159,6 +159,31 @@ describe("generateInterceptors", () => {
         );
     });
 
+    test.each(["@/js/target.js", "vue", "./js/target.js", "Vendor_TargetModule::"])(
+        "fails the build when the target %s is not a Vendor_Module::path identifier",
+        async (target) => {
+            givenInterceptors(interceptorConfig({ target }), {
+                "Vendor_PluginModule/js/plugin": fixture("pluginModule.js"),
+            });
+
+            await expect(service.generateInterceptors(THEME)).rejects.toThrow(
+                new RegExp(
+                    `Interceptor "TestPlugin" targets "${target.replace(/[./]/g, "\\$&")}".*Vendor_Module::path`,
+                ),
+            );
+        },
+    );
+
+    test("fails the build when the interceptor is not a Vendor_Module::path identifier", async () => {
+        givenInterceptors(interceptorConfig({ interceptor: "@/js/plugin.js" }), {
+            "Vendor_TargetModule/js/target": fixture("targetModule.js"),
+        });
+
+        await expect(service.generateInterceptors(THEME)).rejects.toThrow(
+            /Interceptor "TestPlugin" points to "@\/js\/plugin\.js".*Vendor_Module::path/,
+        );
+    });
+
     test("skips a target that is not in the file map", async () => {
         givenInterceptors(interceptorConfig(), {});
         const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

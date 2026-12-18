@@ -28,8 +28,8 @@ use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
 use MageObsidian\ModernFrontendCli\Service\ScaffoldGenerator;
 use Magento\Deploy\Model\ModeFactory;
 use Magento\Framework\App\Cache\TypeListInterface;
-use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\DeploymentConfig\Writer as DeploymentConfigWriter;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\State;
 use Magento\Framework\Filesystem\DriverInterface;
@@ -266,14 +266,16 @@ final class DevelopmentOnlyCommandsTest extends TestCase
         $this->assertStringNotContainsString('outside production mode', $tester->getDisplay());
     }
 
-    private function devWorkflow(?WriterInterface $writer = null): DevWorkflow
+    private function devWorkflow(?WriterInterface $writer = null, ?State $state = null): DevWorkflow
     {
         return new DevWorkflow(
             $writer ?? $this->createStub(WriterInterface::class),
             $this->createStub(TypeListInterface::class),
             $this->createStub(DevServerProcess::class),
             $this->createStub(HttpProberInterface::class),
-            $this->createStub(ConfigProvider::class)
+            $this->createStub(ConfigProvider::class),
+            $this->createStub(DeploymentConfigWriter::class),
+            $state ?? $this->createStub(State::class)
         );
     }
 
@@ -333,12 +335,12 @@ final class DevelopmentOnlyCommandsTest extends TestCase
     {
         $state = $this->state(State::MODE_PRODUCTION);
         $writer = $this->createMock(WriterInterface::class);
-        $writer->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, false);
+        $writer->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, '0');
 
         $command = new FrontendHmrCommand(
             $state,
-            $this->createStub(ScopeConfigInterface::class),
-            $writer,
+            $this->createStub(ConfigProvider::class),
+            $this->devWorkflow($writer, $state),
             new DevelopmentOnly($state)
         );
         $tester = new CommandTester($command);

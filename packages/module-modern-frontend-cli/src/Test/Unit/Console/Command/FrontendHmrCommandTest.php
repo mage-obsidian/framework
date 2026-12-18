@@ -10,63 +10,123 @@ declare(strict_types=1);
 namespace MageObsidian\ModernFrontendCli\Test\Unit\Console\Command;
 
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
+use MageObsidian\ModernFrontend\Service\Dev\DevServerProcess;
+use MageObsidian\ModernFrontend\Service\Dev\DevWorkflow;
+use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
 use MageObsidian\ModernFrontendCli\Console\Command\FrontendHmrCommand;
 use MageObsidian\ModernFrontendCli\Console\DevelopmentOnly;
+use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\DeploymentConfig;
+use Magento\Framework\App\DeploymentConfig\Writer as DeploymentConfigWriter;
 use Magento\Framework\App\State;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class FrontendHmrCommandTest extends TestCase
 {
+    private WriterInterface&MockObject $databaseWriter;
+    private DeploymentConfigWriter&MockObject $envWriter;
+
     protected function setUp(): void
     {
         if (!class_exists(ConfigProvider::class)) {
             $this->markTestSkipped('the framework package is not installed beside this one');
         }
+        $this->databaseWriter = $this->createMock(WriterInterface::class);
+        $this->envWriter = $this->createMock(DeploymentConfigWriter::class);
     }
 
     public function testShowWarnsThatAnEnabledFlagIsIgnoredInProductionMode(): void
     {
-        $output = $this->show(State::MODE_PRODUCTION, true);
+        $output = $this->show(State::MODE_PRODUCTION, true, false);
 
         $this->assertStringContainsString('will be ignored because the system is in production mode', $output);
     }
 
-    public static function modesThatRunHmr(): array
+    public function testShowExplainsThatDefaultModeIgnoresAFlagThatIsNotPinned(): void
     {
-        return [
-            'developer' => [State::MODE_DEVELOPER],
-            'default' => [State::MODE_DEFAULT],
-        ];
+        $output = $this->show(State::MODE_DEFAULT, true, false);
+
+        $this->assertStringContainsString('ignored in default mode', $output);
+        $this->assertStringContainsString('mage-obsidian:frontend:hmr --enable', $output);
+        $this->assertStringContainsString('is currently disabled', $output);
     }
 
-    #[DataProvider('modesThatRunHmr')]
-    public function testShowDoesNotWarnOutsideProductionMode(string $mode): void
+    public function testShowReportsAPinnedFlagInDefaultModeAsEnabledWithoutWarning(): void
     {
-        $output = $this->show($mode, true);
+        $output = $this->show(State::MODE_DEFAULT, true, true);
 
-        $this->assertStringNotContainsString('will be ignored', $output);
+        $this->assertStringContainsString('is currently enabled', $output);
+        $this->assertStringNotContainsString('ignored', $output);
     }
 
-    public function testEnableRefusesInProductionModeWithoutSaving(): void
+    public function testShowDoesNotWarnInDeveloperMode(): void
     {
-        $state = $this->createStub(State::class);
-        $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
-        $writer = $this->createMock(WriterInterface::class);
-        $writer->expects($this->never())->method('save');
+        $output = $this->show(State::MODE_DEVELOPER, true, false);
 
-        $tester = new CommandTester(
-            new FrontendHmrCommand(
-                $state,
-                $this->createStub(ScopeConfigInterface::class),
-                $writer,
-                new DevelopmentOnly($state)
-            )
+        $this->assertStringContainsString('is currently enabled', $output);
+        $this->assertStringNotContainsString('ignored', $output);
+    }
+
+    public function testEnableInDefaultModeWritesEnvPhpAndSaysSo(): void
+    {
+        $this->envWriter->expects($this->once())->method('saveConfig')->with([
+            'app_env' => ['system' => ['default' => ['mage_obsidian' => ['hmr' => ['enabled' => 1]]]]],
+        ]);
+        $this->databaseWriter->expects($this->never())->method('save');
+
+        $tester = $this->tester(State::MODE_DEFAULT, false);
+
+        $this->assertSame(Command::SUCCESS, $tester->execute(['--enable' => true]));
+        $this->assertStringContainsString('app/etc/env.php', preg_replace('/\s+/', ' ', $tester->getDisplay()));
+    }
+
+    public function testDisableInDefaultModeWritesZeroToEnvPhp(): void
+    {
+        $this->envWriter->expects($this->once())->method('saveConfig')->with([
+            'app_env' => ['system' => ['default' => ['mage_obsidian' => ['hmr' => ['enabled' => 0]]]]],
+        ]);
+        $this->databaseWriter->expects($this->never())->method('save');
+
+        $this->assertSame(
+            Command::SUCCESS,
+            $this->tester(State::MODE_DEFAULT, true)->execute(['--disable' => true])
         );
+    }
+
+    public function testEnableInDeveloperModeWritesTheDatabaseFlagAndStaysQuietAboutEnvPhp(): void
+    {
+        $this->databaseWriter->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, '1');
+        $this->envWriter->expects($this->never())->method('saveConfig');
+
+        $tester = $this->tester(State::MODE_DEVELOPER, false);
+
+        $this->assertSame(Command::SUCCESS, $tester->execute(['--enable' => true]));
+        $this->assertStringNotContainsString('env.php', $tester->getDisplay());
+    }
+
+    public function testDisableInDeveloperModeFollowsAnEnvPhpPin(): void
+    {
+        $this->envWriter->expects($this->once())->method('saveConfig');
+        $this->databaseWriter->expects($this->never())->method('save');
+
+        $this->assertSame(
+            Command::SUCCESS,
+            $this->tester(State::MODE_DEVELOPER, true)->execute(['--disable' => true])
+        );
+    }
+
+    public function testEnableRefusesInProductionModeWithoutWriting(): void
+    {
+        $this->databaseWriter->expects($this->never())->method('save');
+        $this->envWriter->expects($this->never())->method('saveConfig');
+
+        $tester = $this->tester(State::MODE_PRODUCTION, false);
 
         $this->assertSame(Command::FAILURE, $tester->execute(['--enable' => true]));
         $this->assertStringContainsString('outside production mode', $tester->getDisplay());
@@ -74,60 +134,58 @@ final class FrontendHmrCommandTest extends TestCase
 
     public function testDisableRemainsAllowedInProductionMode(): void
     {
-        $state = $this->createStub(State::class);
-        $state->method('getMode')->willReturn(State::MODE_PRODUCTION);
-        $writer = $this->createMock(WriterInterface::class);
-        $writer->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, false);
+        $this->databaseWriter->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, '0');
 
-        $tester = new CommandTester(
-            new FrontendHmrCommand(
-                $state,
-                $this->createStub(ScopeConfigInterface::class),
-                $writer,
-                new DevelopmentOnly($state)
-            )
+        $this->assertSame(
+            Command::SUCCESS,
+            $this->tester(State::MODE_PRODUCTION, false)->execute(['--disable' => true])
         );
-
-        $this->assertSame(Command::SUCCESS, $tester->execute(['--disable' => true]));
     }
 
-    #[DataProvider('modesThatRunHmr')]
-    public function testEnableWorksOutsideProductionMode(string $mode): void
+    public static function modes(): array
     {
-        $state = $this->createStub(State::class);
-        $state->method('getMode')->willReturn($mode);
-        $writer = $this->createMock(WriterInterface::class);
-        $writer->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, true);
-
-        $tester = new CommandTester(
-            new FrontendHmrCommand(
-                $state,
-                $this->createStub(ScopeConfigInterface::class),
-                $writer,
-                new DevelopmentOnly($state)
-            )
-        );
-
-        $this->assertSame(Command::SUCCESS, $tester->execute(['--enable' => true]));
+        return [
+            'developer' => [State::MODE_DEVELOPER],
+            'default' => [State::MODE_DEFAULT],
+        ];
     }
 
-    private function show(string $mode, bool $enabled): string
+    #[DataProvider('modes')]
+    public function testWithoutAnActionItFailsWithUsage(string $mode): void
+    {
+        $this->assertSame(Command::FAILURE, $this->tester($mode, false)->execute([]));
+    }
+
+    private function show(string $mode, bool $requested, bool $pinned): string
+    {
+        $tester = $this->tester($mode, $pinned, $requested);
+        $tester->execute(['--show' => true]);
+
+        return preg_replace('/\s+/', ' ', $tester->getDisplay());
+    }
+
+    private function tester(string $mode, bool $pinned, bool $requested = false): CommandTester
     {
         $state = $this->createStub(State::class);
         $state->method('getMode')->willReturn($mode);
         $scopeConfig = $this->createStub(ScopeConfigInterface::class);
-        $scopeConfig->method('getValue')->willReturn($enabled ? '1' : '0');
+        $scopeConfig->method('getValue')->willReturn($requested ? '1' : '0');
+        $deploymentConfig = $this->createStub(DeploymentConfig::class);
+        $deploymentConfig->method('get')->willReturn($pinned ? 1 : null);
+        $configProvider = new ConfigProvider($scopeConfig, $state, $deploymentConfig);
 
-        $tester = new CommandTester(
-            new FrontendHmrCommand(
-                $state,
-                $scopeConfig,
-                $this->createStub(WriterInterface::class),
-                new DevelopmentOnly($state)
-            )
+        $workflow = new DevWorkflow(
+            $this->databaseWriter,
+            $this->createStub(TypeListInterface::class),
+            $this->createStub(DevServerProcess::class),
+            $this->createStub(HttpProberInterface::class),
+            $configProvider,
+            $this->envWriter,
+            $state
         );
-        $tester->execute(['--show' => true]);
 
-        return preg_replace('/\s+/', ' ', $tester->getDisplay());
+        return new CommandTester(
+            new FrontendHmrCommand($state, $configProvider, $workflow, new DevelopmentOnly($state))
+        );
     }
 }

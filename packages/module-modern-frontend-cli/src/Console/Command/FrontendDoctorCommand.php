@@ -124,7 +124,7 @@ class FrontendDoctorCommand extends Command
         $results = [
             $this->diagnostics->evaluateMode($mode),
             $this->diagnostics->evaluateContract($contractExists, $schemaVersion, ConfigInterface::SCHEMA_VERSION),
-            $this->diagnostics->evaluateHmr($mode, $hmrEnabled),
+            $this->diagnostics->evaluateHmr($mode, $hmrEnabled, $this->configProvider->isHmrRequested()),
             $this->diagnostics->evaluateDevServer($hmrEnabled, $devProbe),
             $this->diagnostics->evaluateEnv($this->findMissingEnvVars($env)),
             $this->diagnostics->evaluatePageCacheVary(

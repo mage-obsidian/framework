@@ -11,6 +11,9 @@ namespace MageObsidian\ModernFrontend\Service\Dev;
 
 use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\DeploymentConfig\Writer as DeploymentConfigWriter;
+use Magento\Framework\App\State;
+use Magento\Framework\Config\File\ConfigFilePool;
 use Magento\Framework\Exception\LocalizedException;
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 
@@ -35,19 +38,44 @@ final class DevWorkflow
         private readonly TypeListInterface $cacheTypeList,
         private readonly DevServerProcess $devServerProcess,
         private readonly HttpProberInterface $prober,
-        private readonly ConfigProvider $configProvider
+        private readonly ConfigProvider $configProvider,
+        private readonly DeploymentConfigWriter $deploymentConfigWriter,
+        private readonly State $state
     ) {
     }
 
     /**
      * Persist the HMR flag and flush the caches that gate it so the change is
      * effective without a manual `cache:flush`.
+     *
+     * Outside developer mode the flag only counts when it lives in app/etc/env.php,
+     * so that is where it is written there (and wherever it is already pinned);
+     * in developer mode it goes to the database, as the admin field does.
      */
-    public function setHmr(bool $enabled): void
+    public function setHmr(bool $enabled): HmrTarget
     {
-        $this->configWriter->save(ConfigProvider::HMR_ENABLED, $enabled ? '1' : '0');
+        $target = $this->targetFor();
+        if ($target === HmrTarget::DeploymentConfig) {
+            $this->deploymentConfigWriter->saveConfig([
+                ConfigFilePool::APP_ENV => ['system' => ['default' => ['mage_obsidian' => [
+                    'hmr' => ['enabled' => $enabled ? 1 : 0],
+                ]]]],
+            ]);
+        } else {
+            $this->configWriter->save(ConfigProvider::HMR_ENABLED, $enabled ? '1' : '0');
+        }
         $this->cacheTypeList->cleanType(self::CACHE_TYPE_CONFIG);
         $this->cacheTypeList->cleanType(self::CACHE_TYPE_FULL_PAGE);
+
+        return $target;
+    }
+
+    private function targetFor(): HmrTarget
+    {
+        $pinnedOrRestricted = $this->state->getMode() === State::MODE_DEFAULT
+            || $this->configProvider->isHmrPinned();
+
+        return $pinnedOrRestricted ? HmrTarget::DeploymentConfig : HmrTarget::Database;
     }
 
     /**

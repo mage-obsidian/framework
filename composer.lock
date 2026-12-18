@@ -6110,16 +6110,16 @@
         },
         {
             "name": "php-db/phpdb",
-            "version": "0.4.1",
+            "version": "0.4.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/php-db/phpdb.git",
-                "reference": "dbd0839e38bd313ca50dd2bdd4435cf73a95f6e1"
+                "reference": "0b499101e3918985659cdf805785cdf97f1a5d9c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/php-db/phpdb/zipball/dbd0839e38bd313ca50dd2bdd4435cf73a95f6e1",
-                "reference": "dbd0839e38bd313ca50dd2bdd4435cf73a95f6e1",
+                "url": "https://api.github.com/repos/php-db/phpdb/zipball/0b499101e3918985659cdf805785cdf97f1a5d9c",
+                "reference": "0b499101e3918985659cdf805785cdf97f1a5d9c",
                 "shasum": ""
             },
             "require": {
@@ -6174,7 +6174,7 @@
                 "issues": "https://github.com/php-db/phpdb/issues",
                 "source": "https://github.com/php-db/phpdb"
             },
-            "time": "2025-12-19T02:43:58+00:00"
+            "time": "2026-12-18T14:57:45+00:00"
         },
         {
             "name": "phpseclib/phpseclib",

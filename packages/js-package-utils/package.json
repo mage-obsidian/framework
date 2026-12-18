@@ -114,7 +114,7 @@
     },
     "dependencies": {
         "beasties": "^0.5.7",
-        "chalk": "^5.4.1",
+        "chalk": "^6.0.1",
         "commander": "^13.1.0",
         "dotenv": "^16.6.1",
         "es-module-lexer": "^2.3.2",

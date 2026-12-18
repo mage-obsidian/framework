@@ -41,7 +41,7 @@ See the [documentation](https://mage-obsidian.jeanmarcos.dev/) for theme/module 
 ## Development
 
 ```bash
-npm test    # Jest with native ESM
+npm test    # Vitest
 ```
 
 ## Support the project

@@ -73,9 +73,14 @@ function parseInterceptorConfig(name: string, value: unknown): InterceptorConfig
     };
 }
 
+function isModuleIdentifier(identifier: string): boolean {
+    const [moduleName, relativePath, ...rest] = identifier.split("::");
+    return Boolean(moduleName) && Boolean(relativePath) && rest.length === 0;
+}
+
 function resolvePathFromMap(identifier: string, fileMap: Record<string, string>): string | null {
+    if (!isModuleIdentifier(identifier)) return null;
     const [moduleName, relativePath] = identifier.split("::");
-    if (!moduleName || !relativePath) return null;
 
     const parsed = path.parse(relativePath);
     const keyPath = path.join(parsed.dir, parsed.name);
@@ -698,6 +703,13 @@ async function generateInterceptors(
     const interceptors: Record<string, GeneratedInterceptorEntry> = {};
 
     for (const [target, plugins] of Object.entries(interceptorsConfig)) {
+        if (!isModuleIdentifier(target)) {
+            const names = plugins.map((plugin) => `"${plugin.name}"`).join(", ");
+            fail(
+                `Interceptor ${names} targets "${target}", which is not a Vendor_Module::path identifier. ` +
+                    `Only .js and .ts modules addressed as Vendor_Module::path can be intercepted; aliased and bare imports are not supported.`,
+            );
+        }
         const targetPath = resolvePathFromMap(target, allFilesMap);
         if (!targetPath) {
             console.warn(`Target module not found for identifier: ${target}`);
@@ -716,6 +728,12 @@ async function generateInterceptors(
         const validInterceptors: ResolvedInterceptor[] = [];
 
         for (const interceptorConfig of plugins) {
+            if (!isModuleIdentifier(interceptorConfig.interceptor)) {
+                fail(
+                    `Interceptor "${interceptorConfig.name}" points to "${interceptorConfig.interceptor}", ` +
+                        `which is not a Vendor_Module::path identifier. Interceptors must be .js or .ts modules addressed as Vendor_Module::path.`,
+                );
+            }
             const interceptorPath = resolvePathFromMap(interceptorConfig.interceptor, allFilesMap);
             if (!interceptorPath) {
                 console.warn(`Interceptor module not found: ${interceptorConfig.interceptor}`);

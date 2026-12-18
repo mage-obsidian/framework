@@ -66,7 +66,7 @@ jobs:
 
     steps:
       - name: Checkout framework
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: framework
           fetch-depth: 0
@@ -94,7 +94,7 @@ jobs:
           echo "theme=$(resolve_ref "$INPUT_THEME_REF" mage-obsidian/theme-default "$BRANCH_REF")" >> "$GITHUB_OUTPUT"
 
       - name: Checkout storefront
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: mage-obsidian/storefront
           ref: ${{ steps.refs.outputs.storefront }}
@@ -102,7 +102,7 @@ jobs:
           fetch-depth: 0
 
       - name: Checkout theme-default
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: mage-obsidian/theme-default
           ref: ${{ steps.refs.outputs.theme }}

@@ -43,7 +43,7 @@ jobs:
           - js-package-utils
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      - uses: danharrin/monorepo-split-github-action@19b2e0cbe3fe3de17309fd0fe95d4e05454f3ab3
+      - uses: danharrin/monorepo-split-github-action@14e42e2437f674b8987c1f50ca3689116aea1893
         env:
           GITHUB_TOKEN: ${{ secrets.SPLIT_TOKEN }}
         with:

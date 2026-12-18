@@ -73,6 +73,8 @@ jobs:
         run: php -r '$s = json_decode(file_get_contents("packages/module-modern-frontend/src/etc/mage_obsidian_frontend_contract.schema.json")); if ($s === null) { fwrite(STDERR, "schema is not valid JSON\n"); exit(1); }'
       - name: Unit suites
         run: vendor/bin/phpunit
+      - name: Wiring group (real Twig and Magento framework types)
+        run: vendor/bin/phpunit --group wiring
 
   phpstan:
     name: PHP static analysis

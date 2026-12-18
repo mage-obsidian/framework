@@ -20,7 +20,7 @@ class CompiledTemplateCache
     public const string BASE_PATH = 'cache/twig';
     public const string GENERATION_FILE = self::BASE_PATH . '/.generation';
     public const string INITIAL_GENERATION = 'g0';
-    public const int DEFAULT_GRACE_SECONDS = 300;
+    public const int DEFAULT_GRACE_SECONDS = 3600;
 
     public function __construct(
         private readonly Filesystem $filesystem,

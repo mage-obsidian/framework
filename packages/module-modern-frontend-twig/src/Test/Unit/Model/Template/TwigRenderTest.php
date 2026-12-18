@@ -32,9 +32,7 @@ use Twig\Loader\ArrayLoader;
 /**
  * Renders real Twig with the MageObsidian extension to lock in the two
  * behaviours that matter: HTML auto-escaping is on by default, and the
- * markup-emitting helpers are NOT escaped. Needs the Twig library and the
- * Magento Escaper type, so it is excluded from the standalone CI suite and runs
- * inside a Magento root (see phpunit.ci.xml), like the core ViteResolverTest.
+ * markup-emitting helpers are NOT escaped.
  */
 class TwigRenderTest extends TestCase
 {

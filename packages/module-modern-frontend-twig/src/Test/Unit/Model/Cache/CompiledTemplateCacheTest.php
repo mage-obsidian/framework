@@ -225,6 +225,26 @@ class CompiledTemplateCacheTest extends TestCase
         $this->assertArrayHasKey('cache/twig/sig1-g2', $this->directories);
     }
 
+    public function testPruneKeepsABuildServedWithinTheLastHourByDefault(): void
+    {
+        $now = 100_000;
+        $this->directories[CompiledTemplateCache::BASE_PATH] = true;
+        $this->directories['cache/twig/sig1-g0'] = true;
+        $this->directories['cache/twig/sig0-g0'] = true;
+        $this->directories['cache/twig/sig-1-g0'] = true;
+
+        $this->mtimes['cache/twig/sig1-g0'] = 1_000;
+        $this->mtimes['cache/twig/sig0-g0'] = $now - 3_000;
+        $this->mtimes['cache/twig/sig-1-g0'] = $now - 3_700;
+
+        $pruned = $this->cache('sig1')->prune($now);
+
+        $this->assertSame(3_600, CompiledTemplateCache::DEFAULT_GRACE_SECONDS);
+        $this->assertSame(1, $pruned);
+        $this->assertSame(['cache/twig/sig-1-g0'], $this->deleted);
+        $this->assertArrayHasKey('cache/twig/sig0-g0', $this->directories);
+    }
+
     public function testClearReportsAFailureInsteadOfPretendingItWorked(): void
     {
         $failingVar = $this->createMock(WriteInterface::class);

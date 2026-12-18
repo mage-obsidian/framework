@@ -76,7 +76,11 @@ class ConfigProvider implements ArgumentInterface
             return false;
         }
 
-        return $mode === State::MODE_DEVELOPER || $this->isHmrPinned();
+        if ($this->isHmrPinned()) {
+            return $this->isHmrPinnedOn();
+        }
+
+        return $mode === State::MODE_DEVELOPER;
     }
 
     public function isHmrRequested(): bool
@@ -85,6 +89,11 @@ class ConfigProvider implements ArgumentInterface
     }
 
     public function isHmrPinned(): bool
+    {
+        return $this->deploymentConfig->get(self::HMR_DEPLOYMENT_PATH) !== null;
+    }
+
+    public function isHmrPinnedOn(): bool
     {
         return (bool)$this->deploymentConfig->get(self::HMR_DEPLOYMENT_PATH);
     }

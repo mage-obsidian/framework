@@ -47,12 +47,8 @@ final class DevWorkflow
     /**
      * Persist the HMR flag and flush the caches that gate it so the change is
      * effective without a manual `cache:flush`.
-     *
-     * Outside developer mode the flag only counts when it lives in app/etc/env.php,
-     * so that is where it is written there (and wherever it is already pinned);
-     * in developer mode it goes to the database, as the admin field does.
      */
-    public function setHmr(bool $enabled): HmrTarget
+    public function setHmr(bool $enabled): HmrOutcome
     {
         $target = $this->targetFor();
         if ($target === HmrTarget::DeploymentConfig) {
@@ -67,15 +63,24 @@ final class DevWorkflow
         $this->cacheTypeList->cleanType(self::CACHE_TYPE_CONFIG);
         $this->cacheTypeList->cleanType(self::CACHE_TYPE_FULL_PAGE);
 
-        return $target;
+        return new HmrOutcome($target, $this->isEffective($enabled, $target));
+    }
+
+    private function isEffective(bool $enabled, HmrTarget $target): bool
+    {
+        if ($this->state->getMode() === State::MODE_PRODUCTION) {
+            return false;
+        }
+
+        return $target === HmrTarget::DeploymentConfig ? $this->configProvider->isHmrPinnedOn() : $enabled;
     }
 
     private function targetFor(): HmrTarget
     {
-        $pinnedOrRestricted = $this->state->getMode() === State::MODE_DEFAULT
+        $deploymentConfigOwnsTheFlag = $this->state->getMode() === State::MODE_DEFAULT
             || $this->configProvider->isHmrPinned();
 
-        return $pinnedOrRestricted ? HmrTarget::DeploymentConfig : HmrTarget::Database;
+        return $deploymentConfigOwnsTheFlag ? HmrTarget::DeploymentConfig : HmrTarget::Database;
     }
 
     /**

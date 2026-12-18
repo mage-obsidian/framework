@@ -51,6 +51,7 @@ class ConfigProviderTest extends TestCase
         return [
             'developer, flag on, not pinned' => [State::MODE_DEVELOPER, '1', null, true],
             'developer, flag on, pinned' => [State::MODE_DEVELOPER, '1', 1, true],
+            'developer, flag on, pinned off' => [State::MODE_DEVELOPER, '1', 0, false],
             'developer, flag off' => [State::MODE_DEVELOPER, '0', null, false],
             'default, flag on from the admin only' => [State::MODE_DEFAULT, '1', null, false],
             'default, flag on and pinned in env.php' => [State::MODE_DEFAULT, '1', 1, true],
@@ -81,6 +82,16 @@ class ConfigProviderTest extends TestCase
         );
 
         $this->assertTrue($provider->isHmrPinned());
+    }
+
+    public function testHmrPinDistinguishesAnExistingKeyFromItsValue(): void
+    {
+        $this->assertFalse($this->hmrProvider(State::MODE_DEFAULT, '1', null)->isHmrPinned());
+        $this->assertTrue($this->hmrProvider(State::MODE_DEFAULT, '1', 0)->isHmrPinned());
+        $this->assertTrue($this->hmrProvider(State::MODE_DEFAULT, '1', 1)->isHmrPinned());
+        $this->assertFalse($this->hmrProvider(State::MODE_DEFAULT, '1', null)->isHmrPinnedOn());
+        $this->assertFalse($this->hmrProvider(State::MODE_DEFAULT, '1', 0)->isHmrPinnedOn());
+        $this->assertTrue($this->hmrProvider(State::MODE_DEFAULT, '1', 1)->isHmrPinnedOn());
     }
 
     public function testHmrRequestedReportsTheFlagEvenWhenItIsIgnored(): void

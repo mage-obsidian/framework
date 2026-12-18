@@ -62,12 +62,40 @@ class DevWorkflowTest extends TestCase
         );
     }
 
-    private function workflowIn(string $mode, bool $pinned): DevWorkflow
+    private function workflowIn(string $mode, bool $pinned, bool $pinnedOn = true): DevWorkflow
     {
         $state = $this->createStub(State::class);
         $state->method('getMode')->willReturn($mode);
         $configProvider = $this->createStub(ConfigProvider::class);
         $configProvider->method('isHmrPinned')->willReturn($pinned);
+        $configProvider->method('isHmrPinnedOn')->willReturn($pinnedOn);
+
+        return new DevWorkflow(
+            $this->configWriter,
+            $this->cacheTypeList,
+            $this->devServerProcess,
+            $this->prober,
+            $configProvider,
+            $this->deploymentConfigWriter,
+            $state
+        );
+    }
+
+    private function statefulWorkflow(string $mode, array &$store): DevWorkflow
+    {
+        $state = $this->createStub(State::class);
+        $state->method('getMode')->willReturn($mode);
+        $configProvider = $this->createStub(ConfigProvider::class);
+        $configProvider->method('isHmrPinned')->willReturnCallback(
+            static function () use (&$store): bool {
+                return array_key_exists('value', $store);
+            }
+        );
+        $configProvider->method('isHmrPinnedOn')->willReturnCallback(
+            static function () use (&$store): bool {
+                return (bool)($store['value'] ?? false);
+            }
+        );
 
         return new DevWorkflow(
             $this->configWriter,
@@ -102,8 +130,8 @@ class DevWorkflowTest extends TestCase
         $this->cacheTypeList->expects($this->exactly(4))->method('cleanType');
         $workflow = $this->workflowIn($mode, $pinned);
 
-        $this->assertSame(HmrTarget::DeploymentConfig, $workflow->setHmr(true));
-        $this->assertSame(HmrTarget::DeploymentConfig, $workflow->setHmr(false));
+        $this->assertSame(HmrTarget::DeploymentConfig, $workflow->setHmr(true)->target);
+        $this->assertSame(HmrTarget::DeploymentConfig, $workflow->setHmr(false)->target);
         $this->assertSame(
             [
                 ['app_env' => ['system' => ['default' => ['mage_obsidian' => ['hmr' => ['enabled' => 1]]]]]],
@@ -118,7 +146,82 @@ class DevWorkflowTest extends TestCase
         $this->configWriter->expects($this->once())->method('save')->with(ConfigProvider::HMR_ENABLED, '1');
         $this->deploymentConfigWriter->expects($this->never())->method('saveConfig');
 
-        $this->assertSame(HmrTarget::Database, $this->workflowIn(State::MODE_DEVELOPER, false)->setHmr(true));
+        $this->assertSame(HmrTarget::Database, $this->workflowIn(State::MODE_DEVELOPER, false)->setHmr(true)->target);
+    }
+
+    public function testDefaultModeDisableThenDeveloperModeEnableStaysInEnvPhp(): void
+    {
+        $store = [];
+        $this->deploymentConfigWriter->method('saveConfig')->willReturnCallback(
+            function (array $data) use (&$store): void {
+                $store['value'] = $data['app_env']['system']['default']['mage_obsidian']['hmr']['enabled'];
+            }
+        );
+        $this->configWriter->expects($this->never())->method('save');
+
+        $disabled = $this->statefulWorkflow(State::MODE_DEFAULT, $store)->setHmr(false);
+        $this->assertSame(0, $store['value']);
+        $this->assertSame(HmrTarget::DeploymentConfig, $disabled->target);
+        $this->assertFalse($disabled->effective);
+
+        $enabled = $this->statefulWorkflow(State::MODE_DEVELOPER, $store)->setHmr(true);
+        $this->assertSame(1, $store['value']);
+        $this->assertSame(HmrTarget::DeploymentConfig, $enabled->target);
+        $this->assertTrue($enabled->effective);
+    }
+
+    public function testDeveloperModeWithAZeroPinnedInEnvPhpWritesEnvPhpAndReportsTheEffectiveState(): void
+    {
+        $store = ['value' => 0];
+        $this->deploymentConfigWriter->method('saveConfig')->willReturnCallback(
+            function (array $data) use (&$store): void {
+                $store['value'] = $data['app_env']['system']['default']['mage_obsidian']['hmr']['enabled'];
+            }
+        );
+        $this->configWriter->expects($this->never())->method('save');
+        $workflow = $this->statefulWorkflow(State::MODE_DEVELOPER, $store);
+
+        $enabled = $workflow->setHmr(true);
+        $this->assertSame(HmrTarget::DeploymentConfig, $enabled->target);
+        $this->assertTrue($enabled->effective);
+
+        $disabled = $workflow->setHmr(false);
+        $this->assertSame(HmrTarget::DeploymentConfig, $disabled->target);
+        $this->assertFalse($disabled->effective);
+    }
+
+    public function testEnableIsNotEffectiveWhenTheWrittenValueDoesNotTakeHold(): void
+    {
+        $store = ['value' => 0];
+        $this->deploymentConfigWriter->expects($this->once())->method('saveConfig');
+
+        $outcome = $this->statefulWorkflow(State::MODE_DEVELOPER, $store)->setHmr(true);
+
+        $this->assertSame(HmrTarget::DeploymentConfig, $outcome->target);
+        $this->assertFalse($outcome->effective);
+    }
+
+    public function testProductionWritesTheDatabaseAndIsNeverEffective(): void
+    {
+        $this->deploymentConfigWriter->expects($this->never())->method('saveConfig');
+        $this->configWriter->expects($this->exactly(2))->method('save');
+        $workflow = $this->workflowIn(State::MODE_PRODUCTION, false);
+
+        foreach ([true, false] as $enabled) {
+            $outcome = $workflow->setHmr($enabled);
+            $this->assertSame(HmrTarget::Database, $outcome->target);
+            $this->assertFalse($outcome->effective);
+        }
+    }
+
+    public function testProductionWithAPinStillNeverReportsHmrAsEffective(): void
+    {
+        $this->deploymentConfigWriter->expects($this->once())->method('saveConfig');
+
+        $outcome = $this->workflowIn(State::MODE_PRODUCTION, true, true)->setHmr(true);
+
+        $this->assertSame(HmrTarget::DeploymentConfig, $outcome->target);
+        $this->assertFalse($outcome->effective);
     }
 
     public function testSetHmrEnabledPersistsFlagAndFlushesGatingCaches(): void

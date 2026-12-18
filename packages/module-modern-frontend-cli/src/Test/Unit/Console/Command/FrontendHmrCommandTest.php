@@ -31,6 +31,7 @@ final class FrontendHmrCommandTest extends TestCase
 {
     private WriterInterface&MockObject $databaseWriter;
     private DeploymentConfigWriter&MockObject $envWriter;
+    private ?int $pinnedValue = null;
 
     protected function setUp(): void
     {
@@ -77,7 +78,7 @@ final class FrontendHmrCommandTest extends TestCase
     {
         $this->envWriter->expects($this->once())->method('saveConfig')->with([
             'app_env' => ['system' => ['default' => ['mage_obsidian' => ['hmr' => ['enabled' => 1]]]]],
-        ]);
+        ])->willReturnCallback($this->recordEnvWrite(...));
         $this->databaseWriter->expects($this->never())->method('save');
 
         $tester = $this->tester(State::MODE_DEFAULT, false);
@@ -90,7 +91,7 @@ final class FrontendHmrCommandTest extends TestCase
     {
         $this->envWriter->expects($this->once())->method('saveConfig')->with([
             'app_env' => ['system' => ['default' => ['mage_obsidian' => ['hmr' => ['enabled' => 0]]]]],
-        ]);
+        ])->willReturnCallback($this->recordEnvWrite(...));
         $this->databaseWriter->expects($this->never())->method('save');
 
         $this->assertSame(
@@ -112,13 +113,60 @@ final class FrontendHmrCommandTest extends TestCase
 
     public function testDisableInDeveloperModeFollowsAnEnvPhpPin(): void
     {
-        $this->envWriter->expects($this->once())->method('saveConfig');
+        $this->envWriter->expects($this->once())->method('saveConfig')->willReturnCallback($this->recordEnvWrite(...));
         $this->databaseWriter->expects($this->never())->method('save');
 
         $this->assertSame(
             Command::SUCCESS,
             $this->tester(State::MODE_DEVELOPER, true)->execute(['--disable' => true])
         );
+    }
+
+    public function testDefaultModeDisableThenDeveloperModeEnableKeepsWritingEnvPhp(): void
+    {
+        $this->envWriter->method('saveConfig')->willReturnCallback($this->recordEnvWrite(...));
+        $this->databaseWriter->expects($this->never())->method('save');
+        $this->pinnedValue = 1;
+
+        $disable = $this->tester(State::MODE_DEFAULT, true);
+        $this->assertSame(Command::SUCCESS, $disable->execute(['--disable' => true]));
+        $this->assertSame(0, $this->pinnedValue);
+        $this->assertStringContainsString('has been disabled', $disable->getDisplay());
+
+        $enable = $this->tester(State::MODE_DEVELOPER, false);
+        $this->assertSame(Command::SUCCESS, $enable->execute(['--enable' => true]));
+        $this->assertSame(1, $this->pinnedValue);
+        $display = preg_replace('/\s+/', ' ', $enable->getDisplay());
+        $this->assertStringContainsString('has been enabled', $display);
+        $this->assertStringContainsString('app/etc/env.php', $display);
+    }
+
+    public function testEnableInDeveloperModeWithAZeroPinnedInEnvPhpWritesEnvPhp(): void
+    {
+        $this->envWriter->method('saveConfig')->willReturnCallback($this->recordEnvWrite(...));
+        $this->databaseWriter->expects($this->never())->method('save');
+        $this->pinnedValue = 0;
+
+        $tester = $this->tester(State::MODE_DEVELOPER, false);
+
+        $this->assertSame(Command::SUCCESS, $tester->execute(['--enable' => true]));
+        $this->assertSame(1, $this->pinnedValue);
+        $this->assertStringContainsString('has been enabled', $tester->getDisplay());
+    }
+
+    public function testEnableReportsTheEffectiveStateWhenThePinnedValueDoesNotChange(): void
+    {
+        $this->envWriter->expects($this->once())->method('saveConfig');
+        $this->databaseWriter->expects($this->never())->method('save');
+        $this->pinnedValue = 0;
+
+        $tester = $this->tester(State::MODE_DEVELOPER, false);
+        $exit = $tester->execute(['--enable' => true]);
+        $display = preg_replace('/\s+/', ' ', $tester->getDisplay());
+
+        $this->assertSame(Command::FAILURE, $exit);
+        $this->assertStringContainsString('HMR is still disabled', $display);
+        $this->assertStringNotContainsString('has been enabled', $display);
     }
 
     public function testEnableRefusesInProductionModeWithoutWriting(): void
@@ -156,6 +204,11 @@ final class FrontendHmrCommandTest extends TestCase
         $this->assertSame(Command::FAILURE, $this->tester($mode, false)->execute([]));
     }
 
+    private function recordEnvWrite(array $data): void
+    {
+        $this->pinnedValue = $data['app_env']['system']['default']['mage_obsidian']['hmr']['enabled'];
+    }
+
     private function show(string $mode, bool $requested, bool $pinned): string
     {
         $tester = $this->tester($mode, $pinned, $requested);
@@ -171,7 +224,10 @@ final class FrontendHmrCommandTest extends TestCase
         $scopeConfig = $this->createStub(ScopeConfigInterface::class);
         $scopeConfig->method('getValue')->willReturn($requested ? '1' : '0');
         $deploymentConfig = $this->createStub(DeploymentConfig::class);
-        $deploymentConfig->method('get')->willReturn($pinned ? 1 : null);
+        if ($pinned) {
+            $this->pinnedValue ??= 1;
+        }
+        $deploymentConfig->method('get')->willReturnCallback(fn (): ?int => $this->pinnedValue);
         $configProvider = new ConfigProvider($scopeConfig, $state, $deploymentConfig);
 
         $workflow = new DevWorkflow(

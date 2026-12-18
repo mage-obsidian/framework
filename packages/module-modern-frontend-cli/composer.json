@@ -24,7 +24,7 @@
     ],
     "require": {
         "php": ">=8.3",
-        "mage-obsidian/module-modern-frontend": "^4.6",
+        "mage-obsidian/module-modern-frontend": "^4.7",
         "magento/framework": ">=103.0.7",
         "magento/module-deploy": ">=100.4.6",
         "magento/module-store": ">=101.1.6",

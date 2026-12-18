@@ -12,6 +12,7 @@ namespace MageObsidian\ModernFrontendCli\Console\Command;
 
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 use MageObsidian\ModernFrontend\Service\Dev\DevWorkflow;
+use MageObsidian\ModernFrontend\Service\Dev\HmrOutcome;
 use MageObsidian\ModernFrontend\Service\Dev\HmrTarget;
 use Magento\Framework\Exception\FileSystemException;
 use Magento\Framework\Exception\LocalizedException;
@@ -79,11 +80,9 @@ class FrontendHmrCommand extends Command
                     $this->showConfig($io);
                     break;
                 case $input->getOption('enable'):
-                    $this->report($io, true, $this->devWorkflow->setHmr(true));
-                    break;
+                    return $this->report($io, true, $this->devWorkflow->setHmr(true));
                 case $input->getOption('disable'):
-                    $this->report($io, false, $this->devWorkflow->setHmr(false));
-                    break;
+                    return $this->report($io, false, $this->devWorkflow->setHmr(false));
                 default:
                     $this->showUsage($io);
                     return Command::FAILURE;
@@ -123,25 +122,29 @@ class FrontendHmrCommand extends Command
         }
     }
 
-    /**
-     * Tell the operator what was written and where it takes effect.
-     *
-     * @param CustomSymfonyStyle $io
-     * @param bool $enabled
-     * @param HmrTarget $target
-     */
-    private function report(CustomSymfonyStyle $io, bool $enabled, HmrTarget $target): void
+    private function report(CustomSymfonyStyle $io, bool $requested, HmrOutcome $outcome): int
     {
-        $io->success(sprintf(
-            'Hot Module Replacement (HMR) has been %s and the config and full page caches were flushed.',
-            $enabled ? 'enabled' : 'disabled'
-        ));
-        if ($target === HmrTarget::DeploymentConfig) {
+        if ($outcome->effective === $requested) {
+            $io->success(sprintf(
+                'Hot Module Replacement (HMR) has been %s and the config and full page caches were flushed.',
+                $requested ? 'enabled' : 'disabled'
+            ));
+        } else {
+            $io->warning(sprintf(
+                'The HMR flag was written as %s but HMR is still %s: a value pinned in app/etc/env.php or '
+                . 'app/etc/config.php, or production mode, takes precedence.',
+                $requested ? 'enabled' : 'disabled',
+                $outcome->effective ? 'enabled' : 'disabled'
+            ));
+        }
+        if ($outcome->target === HmrTarget::DeploymentConfig) {
             $io->note(
                 'Written to app/etc/env.php (system/default/mage_obsidian/hmr/enabled): outside developer mode '
                 . 'the flag only counts when it is pinned there, and the admin field becomes read-only.'
             );
         }
+
+        return $outcome->effective === $requested ? Command::SUCCESS : Command::FAILURE;
     }
 
     /**

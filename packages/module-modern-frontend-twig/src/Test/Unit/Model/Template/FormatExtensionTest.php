@@ -32,8 +32,7 @@ use Twig\Loader\ArrayLoader;
  * Renders real Twig with the FormatExtension and mocked Magento services to lock
  * in the framework-level formatting helpers: locale numbers/dates, strip_tags,
  * config, url and media_url. Asserts the escaping contract — plain-text helpers
- * are NOT marked safe (Twig escapes them). Needs Twig + Magento types, so it
- * runs in a real Magento root (see phpunit.ci.xml).
+ * are NOT marked safe (Twig escapes them).
  */
 class FormatExtensionTest extends TestCase
 {

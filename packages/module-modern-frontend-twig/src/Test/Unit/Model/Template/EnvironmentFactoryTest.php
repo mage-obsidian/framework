@@ -25,8 +25,7 @@ use Twig\TwigFilter;
  * Locks in the DI-driven extensibility of the Twig environment: extensions are
  * injected as an array (mergeable across modules), the factory rejects items
  * that are not real Twig extensions with an actionable error, and the built
- * environment stays memoized (one instance per request). Needs the Twig library
- * + Magento types, so it runs in a real Magento root (see phpunit.ci.xml).
+ * environment stays memoized (one instance per request).
  */
 class EnvironmentFactoryTest extends TestCase
 {

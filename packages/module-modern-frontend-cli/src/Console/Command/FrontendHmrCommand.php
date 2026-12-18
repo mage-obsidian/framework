@@ -10,11 +10,9 @@ declare(strict_types=1);
 
 namespace MageObsidian\ModernFrontendCli\Console\Command;
 
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
-use Magento\Store\Model\ScopeInterface;
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
-use MageObsidian\ModernFrontend\Service\ConfigManager;
+use MageObsidian\ModernFrontend\Service\Dev\DevWorkflow;
+use MageObsidian\ModernFrontend\Service\Dev\HmrTarget;
 use Magento\Framework\Exception\FileSystemException;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\App\State;
@@ -29,8 +27,8 @@ class FrontendHmrCommand extends Command
 {
     public function __construct(
         private readonly State $state,
-        private readonly ScopeConfigInterface $scopeConfig,
-        private readonly WriterInterface $configWriter,
+        private readonly ConfigProvider $configProvider,
+        private readonly DevWorkflow $devWorkflow,
         private readonly DevelopmentOnly $developmentOnly
     ) {
         parent::__construct();
@@ -81,12 +79,10 @@ class FrontendHmrCommand extends Command
                     $this->showConfig($io);
                     break;
                 case $input->getOption('enable'):
-                    $this->setHmrOption(true);
-                    $io->success('Hot Module Replacement (HMR) has been enabled. If configuration cache is active, please clear it to apply the changes.');
+                    $this->report($io, true, $this->devWorkflow->setHmr(true));
                     break;
                 case $input->getOption('disable'):
-                    $this->setHmrOption(false);
-                    $io->success('Hot Module Replacement (HMR) has been disabled. If configuration cache is active, please clear it to apply the changes.');
+                    $this->report($io, false, $this->devWorkflow->setHmr(false));
                     break;
                 default:
                     $this->showUsage($io);
@@ -107,22 +103,45 @@ class FrontendHmrCommand extends Command
      */
     private function showConfig(CustomSymfonyStyle $io): void
     {
-        $status = (bool)$this->scopeConfig->getValue(ConfigProvider::HMR_ENABLED);
-        $statusText = $status ? 'enabled' : 'disabled';
-        $io->info('Hot Module Replacement (HMR) is currently ' . $statusText . '.');
-        if ($status && $this->state->getMode() === State::MODE_PRODUCTION) {
+        $mode = $this->state->getMode();
+        $requested = $this->configProvider->isHmrRequested();
+        $effective = $this->configProvider->isHmrEnabled();
+        $io->info(sprintf(
+            'Hot Module Replacement (HMR) is currently %s (flag %s, %s mode).',
+            $effective ? 'enabled' : 'disabled',
+            $requested ? 'on' : 'off',
+            $mode
+        ));
+        if ($requested && $mode === State::MODE_PRODUCTION) {
             $io->warning('Hot Module Replacement (HMR) is enabled but will be ignored because the system is in production mode.');
+        }
+        if ($requested && $mode === State::MODE_DEFAULT && !$this->configProvider->isHmrPinned()) {
+            $io->warning(
+                'The HMR flag is set in the database but ignored in default mode: outside developer mode it only counts '
+                . 'when pinned in app/etc/env.php. Run bin/magento mage-obsidian:frontend:hmr --enable to pin it.'
+            );
         }
     }
 
     /**
-     * Set the Hot Module Replacement (HMR) option.
+     * Tell the operator what was written and where it takes effect.
      *
-     * @param bool $state
+     * @param CustomSymfonyStyle $io
+     * @param bool $enabled
+     * @param HmrTarget $target
      */
-    private function setHmrOption(bool $state): void
+    private function report(CustomSymfonyStyle $io, bool $enabled, HmrTarget $target): void
     {
-        $this->configWriter->save(ConfigProvider::HMR_ENABLED, $state);
+        $io->success(sprintf(
+            'Hot Module Replacement (HMR) has been %s and the config and full page caches were flushed.',
+            $enabled ? 'enabled' : 'disabled'
+        ));
+        if ($target === HmrTarget::DeploymentConfig) {
+            $io->note(
+                'Written to app/etc/env.php (system/default/mage_obsidian/hmr/enabled): outside developer mode '
+                . 'the flag only counts when it is pinned there, and the admin field becomes read-only.'
+            );
+        }
     }
 
     /**

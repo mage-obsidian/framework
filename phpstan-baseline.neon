@@ -13,12 +13,6 @@ parameters:
 			path: packages/module-modern-frontend-cli/src/Console/Command/FrontendDevCommand.php
 
 		-
-			message: '#^Parameter \#2 \$value of method Magento\\Framework\\App\\Config\\Storage\\WriterInterface\:\:save\(\) expects string, bool given\.$#'
-			identifier: argument.type
-			count: 1
-			path: packages/module-modern-frontend-cli/src/Console/Command/FrontendHmrCommand.php
-
-		-
 			message: '#^Instanceof between Twig\\Extension\\ExtensionInterface and Twig\\Extension\\ExtensionInterface will always evaluate to true\.$#'
 			identifier: instanceof.alwaysTrue
 			count: 1

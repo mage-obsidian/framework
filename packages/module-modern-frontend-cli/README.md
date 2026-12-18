@@ -21,6 +21,11 @@ bin/magento mage-obsidian:frontend:hmr --enable|--disable|--show
 bin/magento mage-obsidian:i18n:collect [--locale en_US]   # collect phrases into each component i18n CSV
 ```
 
+`mage-obsidian:frontend:hmr` honours the flag from the admin only in developer
+mode. In default mode the flag counts only when it is pinned in `app/etc/env.php`
+(`system/default/mage_obsidian/hmr/enabled`), so `--enable` and `--disable` write
+that file there; production mode never runs HMR.
+
 `mage-obsidian:i18n:collect` reads `.vue`/`.ts`/`.js` and `.twig` sources. Twig
 extraction needs no Twig engine, but it does need the framework release that
 ships `MageObsidian\ModernFrontend\Service\I18n\TwigPhraseExtractor` — the

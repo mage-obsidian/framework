@@ -20,6 +20,7 @@ use MageObsidian\ModernFrontend\Api\ConfigManagerInterface;
 use MageObsidian\ModernFrontend\Model\Config\ConfigProvider;
 use MageObsidian\ModernFrontend\Service\Dev\DevServerProcess;
 use MageObsidian\ModernFrontend\Service\Dev\DevWorkflow;
+use MageObsidian\ModernFrontend\Service\Dev\HmrTarget;
 use MageObsidian\ModernFrontend\Service\Dev\HttpProberInterface;
 use MageObsidian\ModernFrontend\Service\Dev\NginxSnippet;
 use MageObsidian\ModernFrontend\Service\Dev\ThemeSelector;
@@ -240,8 +241,8 @@ class FrontendDevCommand extends Command
             $io->writeln('<info>Switched to developer mode.</info>');
         }
 
-        $this->devWorkflow->setHmr(true);
-        $io->writeln('<info>HMR enabled.</info>');
+        $target = $this->devWorkflow->setHmr(true);
+        $io->writeln('<info>HMR enabled' . $this->targetSuffix($target) . '.</info>');
 
         $syncExit = $this->syncEnv($io, $this->configProvider->getViteEnvVars());
         if ($syncExit !== Command::SUCCESS) {
@@ -295,8 +296,8 @@ class FrontendDevCommand extends Command
             ? sprintf('<info>Dev server stopped (pid %d).</info>', $pid)
             : '<info>No tracked dev server was running.</info>');
 
-        $this->devWorkflow->setHmr(false);
-        $io->writeln('<info>HMR disabled.</info>');
+        $target = $this->devWorkflow->setHmr(false);
+        $io->writeln('<info>HMR disabled' . $this->targetSuffix($target) . '.</info>');
 
         $theme = (string)$input->getOption(self::OPTION_THEME);
         if ($theme === '') {
@@ -314,6 +315,11 @@ class FrontendDevCommand extends Command
 
         $io->success('Down. Serving built assets.');
         return Command::SUCCESS;
+    }
+
+    private function targetSuffix(HmrTarget $target): string
+    {
+        return $target === HmrTarget::DeploymentConfig ? ' (pinned in app/etc/env.php)' : '';
     }
 
     /**

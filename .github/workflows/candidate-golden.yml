@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       candidate_version:
-        description: 'Candidate X.Y.Z version to pack'
+        description: 'Candidate X.Y.Z version to pack (default: the patch after the engine in this commit, never yet published)'
         required: false
-        default: '4.7.0'
+        default: ''
       storefront_ref:
         description: 'Storefront git ref'
         required: false
@@ -151,7 +151,10 @@ jobs:
             curl -sf http://127.0.0.1:4873/-/ping >/dev/null && break
             sleep 1
           done
-          CANDIDATE_VERSION="${{ inputs.candidate_version || '4.7.0' }}"
+          CANDIDATE_VERSION="${{ inputs.candidate_version }}"
+          if [ -z "$CANDIDATE_VERSION" ]; then
+            CANDIDATE_VERSION=$(node -p 'const [major, minor, patch] = require("./framework/packages/js-package-utils/package.json").version.split(".").map(Number); [major, minor, patch + 1].join(".")')
+          fi
           STAGE_ENG="$RUNNER_TEMP/engine-stage"
           cp -r framework/packages/js-package-utils "$STAGE_ENG"
           cd "$STAGE_ENG"

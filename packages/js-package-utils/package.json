@@ -123,14 +123,14 @@
     "devDependencies": {
         "@eslint/js": "^10.0.1",
         "@types/node": "^22.19.21",
-        "eslint": "^10.5.0",
+        "eslint": "^10.17.0",
         "eslint-config-prettier": "^10.1.8",
-        "eslint-plugin-vue": "^10.9.2",
+        "eslint-plugin-vue": "^10.13.0",
         "globals": "^17.6.0",
         "oxlint": "^1.70.0",
         "prettier": "^3.8.4",
         "typescript": "^5.9.3",
-        "typescript-eslint": "^8.61.1",
+        "typescript-eslint": "^8.76.0",
         "vite": "^8.4.2",
         "vitest": "^4.1.11"
     }

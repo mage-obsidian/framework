@@ -109,7 +109,7 @@ jobs:
           path: theme-default
           fetch-depth: 0
 
-      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a
         with:
           php-version: '8.4'
           extensions: bcmath, ctype, curl, dom, gd, hash, iconv, intl, mbstring, openssl, pdo_mysql, simplexml, soap, sockets, sodium, xsl, zip, ftp
@@ -406,7 +406,7 @@ jobs:
             fs.writeFileSync("candidate-golden-receipt.json", JSON.stringify({ ...payload, digest }, null, 2) + "\n");
           ' "${{ steps.verdaccio.outputs.version }}" "$FW_SHA" "$SF_SHA" "$TH_SHA"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: success()
         with:
           name: candidate-golden-receipt
